@@ -1,26 +1,29 @@
 # PulseStack implementation guide
 
-PulseStack lets a user create an account, sign in, and view a verified account overview in the browser. API clients can renew a session, sign out on the server, create and list workspaces, read a workspace and rename one they own.
+PulseStack lets users create an account, sign in, create and switch workspaces, inspect details, rename workspaces they own and sign out.
 
 ## What runs where
 
 | Component | What it does | Where to start reading |
 | --- | --- | --- |
-| [Frontend](https://github.com/arungupta98/pulsestack-frontend) | React and TypeScript render the account forms and signed-in overview. Vite serves and bundles the app. | `src/App.tsx`, `src/pages/` |
+| [Frontend](https://github.com/arungupta98/pulsestack-frontend) | React and TypeScript render account forms, the workspace overview, switcher and general settings. Vite serves and bundles the app. | `src/App.tsx`, `src/pages/` |
 | [Backend](https://github.com/arungupta98/pulsestack-backend) | Express routes requests, Zod checks inputs, and TypeScript services apply account and workspace rules. | [Server startup](src/index.ts), [Express app](src/app.ts) |
 | MongoDB | Mongoose stores users, login sessions and workspaces. Database indexes enforce unique email addresses and workspace ownership limits. | [Models](src/models) |
 
-The backend exposes **eleven HTTP operations** across nine paths. The browser uses the health check, registration, login and current-user operations. The workspace overview in the browser displays account information. The workspace creation and listing examples below use the API directly.
+The backend exposes **eleven HTTP operations** across nine paths. The browser uses the health check, all five authentication operations and all four workspace operations. The root endpoint reports service status.
 
 ## How a user moves through the browser
 
 1. **Open the app.** React reads the current URL and checks the API once on mount. The status pill shows checking, connected or offline. A successful liveness request means the HTTP process responded. It does not test a database query.
 2. **Create an account at `/register`.** The form trims the name and email, checks their lengths and email format, and compares the password with its confirmation. Only name, email and password go over the network. After registration succeeds, the page sends a separate login request. This is why a new user lands on the same screen as an existing user.
-3. **Sign in at `/login`.** The form submits the email and password. The shared client in `src/lib/api.ts` reads the JSON response, returns its data and turns network or HTTP failures into an ApiError. The app saves the returned access token under `pulsestack_auth_token` in localStorage and keeps the profile in React state.
-4. **View the overview at `/`.** The page shows the name, email, user ID, locally formatted account creation time and API status. Desktop users see a sidebar. A mobile header provides the status and sign-out controls on small screens.
-5. **Reload or sign out.** On reload the app displays a loading state while it sends the stored token to `/auth/me`. A successful response restores the profile. A failed request clears local authentication. The browser's sign-out button clears local storage and React state and navigates to login. Server-side session revocation is a separate API operation described below.
+3. **Sign in at `/login`.** The API client includes credentials so the browser can accept the HttpOnly refresh cookie. The access token lives in memory. A localStorage flag indicates whether to attempt session recovery. A legacy stored token moves into memory on the first visit after an upgrade. An older login without a refresh cookie can require a fresh sign-in.
+4. **Create a workspace.** Overview requests the caller's memberships. An empty list opens a first-workspace form. Enter a 2–100 character name and choose Create workspace. The new workspace becomes active immediately. The ownership counter disables creation at three owned workspaces.
+5. **Switch workspaces.** Choose an Overview row or use the sidebar selector. On mobile, open the header menu. The app fetches the selected workspace and displays its name, your role, creation date and ID. The tab remembers the selected ID in sessionStorage under a user-specific key. On reload the client checks this ID against the latest membership list and falls back to the newest accessible workspace.
+6. **Rename a workspace.** Open Settings, edit Workspace name and choose Save changes. The response updates the selector, list and details. Admins and viewers get a read-only field. The server checks ownership on every rename.
+7. **Restore a session.** On reload, the client exchanges its refresh cookie for a new access token and loads the profile from `/auth/me`. A workspace request returning 401 can refresh and retry once. A shared promise combines simultaneous refresh attempts. Browsers supporting Web Locks serialize refresh and logout across tabs.
+8. **Sign out.** The sidebar or mobile menu sends a logout request. After the server clears the cookie, the client clears its access token and session flag and returns to login. Other tabs listen for removal of the session flag.
 
-The browser uses the Fetch API's default credential behavior. With separate frontend and API ports, its login flow relies on the JSON access token. A client using the refresh cookie across origins must explicitly include credentials on login, refresh and logout.
+The desktop sidebar, mobile navigation, empty state and name form follow the supplied Stitch workspace designs. Workspace names, roles and counts come from MongoDB. The empty state uses the settings input to create a first workspace.
 
 ## HTTP reference
 
@@ -137,5 +140,7 @@ The created workspace and the corresponding list entry have the same ID and owne
 | 500 | Unexpected server error. The client receives a generic message. |
 
 The backend's `npm test` run passed **41 tests** against local MongoDB. The [test files](tests) exercise registration, credential checks, JWT verification, profile updates, token rotation, cookie reuse, logout, workspace validation, membership visibility, owner-only renaming, cross-account isolation and concurrent creation. Six simultaneous creates for one owner produced three successful responses and three conflicts. The backend TypeScript build and the frontend TypeScript/Vite build both passed.
+
+A headless Chrome check against an isolated MongoDB database exercised registration, login, creation, switching, session recovery, selection after reload, the three-workspace limit, renaming and sign-out. The desktop viewport was 1440 × 900 and the mobile viewport was 390 × 844.
 
 Run `npm test` in the backend with TEST_MONGODB_URI unset to use separate local test databases. Test suites clear their test collections. Run `npm run build` in each repository to compile the application. Each repository tracks its own main branch. Local environment files, installed packages and build output stay outside the commits.
