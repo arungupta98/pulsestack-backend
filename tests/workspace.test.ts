@@ -168,4 +168,56 @@ test("workspace API", async t => {
     assert.equal(roster.length, 5);
     assert.equal(new Set(roster.map((m: { id: string }) => m.id)).size, 5);
   });
+
+  const change = (token: string | undefined, uid: string, body?: object, wid = id) =>
+    fetch(url + "/" + wid + "/members/" + uid, {
+      method: body ? "PATCH" : "DELETE",
+      headers: { "Content-Type": "application/json", ...(token && { Authorization: "Bearer " + token }) },
+      body: JSON.stringify(body),
+    });
+  const promote = { role: "admin" };
+
+  await t.test("validates member IDs and accepts only an admin or viewer role", async () => {
+    for (const body of [{}, { role: "owner" }, { ...promote, email: bob.email }, { role: 1 }]) {
+      assert.equal((await change(a, carol.id, body)).status, 400);
+    }
+    for (const body of [undefined, promote]) {
+      assert.equal((await change(undefined, carol.id, body)).status, 401);
+      assert.equal((await change(a, "bad", body)).status, 400);
+      assert.equal((await change(a, carol.id, body, "bad")).status, 400);
+    }
+  });
+
+  await t.test("protects the owner and blocks unauthorized or foreign workspace changes", async () => {
+    const other = await Workspace.findOne({ ownerId: bob._id }).orFail();
+    for (const body of [undefined, promote]) {
+      assert.equal((await change(b, carol.id, body)).status, 403);
+      assert.equal((await change(c, bob.id, body)).status, 403);
+      assert.equal((await change(a, bob.id, body, other.id)).status, 404);
+      assert.equal((await change(a, "000000000000000000000000", body)).status, 404);
+      const self = await change(a, alice.id.toUpperCase(), body);
+      assert.equal(self.status, 409);
+      assert.equal((await self.json()).code, "OWNER_PROTECTED");
+    }
+  });
+
+  await t.test("updates the target role and leaves the owner unchanged", async () => {
+    for (const role of ["admin", "admin", "viewer"]) {
+      const response = await change(a, carol.id, { role });
+      assert.equal(response.status, 200);
+      assert.deepEqual((await response.json()).data.member, { id: carol.id, role });
+      assert.equal((await (await detail(id, c)).json()).data.workspace.role, role);
+    }
+    assert.equal((await (await detail(id, a)).json()).data.workspace.role, "owner");
+  });
+
+  await t.test("removal revokes access on the next request and frees one seat", async () => {
+    const removals = await Promise.all([change(a, carol.id), change(a, carol.id)]);
+    assert.deepEqual(removals.map(r => r.status).sort(), [204, 404]);
+    assert.equal((await detail(id, c)).status, 404);
+    assert.equal((await members(c)).status, 404);
+    assert.deepEqual((await (await request(c)).json()).data.workspaces, []);
+    assert.equal((await (await members(a)).json()).data.members.length, 4);
+    assert.equal((await members(a, invite)).status, 201);
+  });
 });

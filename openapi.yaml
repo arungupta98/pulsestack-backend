@@ -55,6 +55,74 @@ components:
         type: string
         enum: ["1"]
 paths:
+  /workspaces/{wid}/members/{uid}:
+    parameters:
+      - name: wid
+        in: path
+        required: true
+        schema: { type: string, pattern: '^[a-fA-F0-9]{24}$' }
+      - name: uid
+        in: path
+        required: true
+        schema: { type: string, pattern: '^[a-fA-F0-9]{24}$' }
+    patch:
+      summary: Change a member's role as the workspace owner
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [role]
+              properties:
+                role: { type: string, enum: [admin, viewer] }
+      responses:
+        '200':
+          description: Current user ID and assigned role of the target member
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      member:
+                        type: object
+                        properties:
+                          id: { type: string }
+                          role: { type: string, enum: [admin, viewer] }
+        '400':
+          description: Invalid IDs or role payload
+        '401':
+          description: Authentication failed
+        '403':
+          description: Owner access required
+        '404':
+          description: Workspace inaccessible or member missing
+        '409':
+          description: Owner membership is protected
+    delete:
+      summary: Remove a membership while preserving the account
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Member removed
+        '400':
+          description: Invalid IDs
+        '401':
+          description: Authentication failed
+        '403':
+          description: Owner access required
+        '404':
+          description: Workspace inaccessible or member missing
+        '409':
+          description: Owner membership is protected
   /workspaces/{wid}/members:
     parameters:
       - name: wid

@@ -1,6 +1,6 @@
 # PulseStack implementation guide
 
-PulseStack lets users create an account, sign in, create and switch workspaces, inspect details, rename workspaces they own, view team members, add registered users as an owner and sign out.
+PulseStack lets users create an account, sign in, create and switch workspaces, inspect details, rename workspaces they own, view team members, manage memberships as an owner and sign out.
 
 ## What runs where
 
@@ -10,7 +10,7 @@ PulseStack lets users create an account, sign in, create and switch workspaces, 
 | [Backend](https://github.com/arungupta98/pulsestack-backend) | Express routes requests, Zod checks inputs, and TypeScript services apply account and workspace rules. | [Server startup](src/index.ts), [Express app](src/app.ts) |
 | MongoDB | Mongoose stores users, login sessions and workspaces. Database indexes enforce unique email addresses and workspace ownership limits. | [Models](src/models) |
 
-The backend exposes **thirteen HTTP operations** across ten paths. The browser uses the health check, all five authentication operations and all six workspace and membership operations. The root endpoint reports service status.
+The backend exposes **fifteen HTTP operations** across eleven paths. The browser uses the health check, all five authentication operations and all eight workspace and membership operations. The root endpoint reports service status.
 
 ## How a user moves through the browser
 
@@ -38,6 +38,8 @@ The default backend origin is `http://localhost:5000`. Paths in this table inclu
 | GET /api/v1/auth/me | Bearer token | 200 with the latest profile from MongoDB |
 | POST /api/v1/auth/refresh | Refresh cookie and origin check | 200 with user, fresh access token and replacement cookie |
 | POST /api/v1/auth/logout | Origin check and optional refresh cookie | 204 with a cookie deletion header and no body |
+| PATCH /api/v1/workspaces/:wid/members/:uid | Owner's Bearer token, workspace ID, user ID and role | 200 with the user ID and new role in data.member |
+| DELETE /api/v1/workspaces/:wid/members/:uid | Owner's Bearer token, workspace ID and user ID | 204 with an empty body |
 | GET /api/v1/workspaces/:wid/members | Member's Bearer token and workspace ID | 200 with the team roster in data.members |
 | POST /api/v1/workspaces/:wid/members | Owner's Bearer token, workspace ID, email and role | 201 with the new membership in data.member |
 | POST /api/v1/workspaces | Bearer token and name | 201 with the workspace and caller's owner role |
@@ -112,6 +114,16 @@ The server trims and lowercases the email, checks ownership before looking up th
 
 MongoDB checks the workspace ID, owner ID, owner role, absence of the target user and availability of the fifth seat in one conditional update. Racing requests cannot add the same person twice or exceed five members. A duplicate returns 409 ALREADY_MEMBER. A full workspace returns 409 MEMBER_LIMIT_REACHED. An unregistered email returns 404 to the owner. Admins and viewers receive 403 when attempting to add someone. Non-members receive 404 for either operation.
 
+### Change a role or remove a member
+
+Open **Settings → Team** as the owner. The role selector saves immediately when you choose Admin or Viewer. **Remove** opens a confirmation dialog identifying the account and workspace. Cancel closes the dialog without sending a request. Confirming removes the membership and frees a seat. The user's account and other workspaces stay intact. The owner's row is protected. Admins and viewers see a read-only roster.
+
+Both endpoints use the workspace ID and the target user's id from the roster. To change a role, send `{"role":"admin"}` or `{"role":"viewer"}` with PATCH. Repeating the same role returns 200. DELETE needs no body. The Team panel refreshes its roster after either operation.
+
+MongoDB checks that the caller owns the workspace, has the owner membership and targets a non-owner in that workspace during the same update. PATCH uses an array filter to change only the selected membership. DELETE removes that entry. Each workspace request checks membership again, so a removed user receives 404 on their next request even with a valid login. Already displayed data can remain on screen until the client reloads.
+
+Invalid IDs and unsupported roles return 400. An authenticated non-owner member receives 403. An inaccessible workspace or missing target returns 404. Targeting the owner as the owner returns 409 with code OWNER_PROTECTED.
+
 ## Try the complete API flow in PowerShell
 
 Use a local development database. Run `npm ci` in each repository and create each local `.env` from its example on first setup. Configure MONGODB_URI, a private random JWT_SECRET and the exact CORS_ORIGIN in the backend. Set VITE_API_URL in the frontend to the backend origin. Start MongoDB, then run `npm run dev` in each repository in separate terminals. The default browser origin is `http://localhost:5173`.
@@ -159,8 +171,8 @@ The created workspace and the corresponding list entry have the same ID and owne
 | 429 | The per-IP auth rate limit was reached. Registration and login share a limiter. Refresh uses its own limiter. Defaults are 20 requests per 15 minutes. |
 | 500 | Unexpected server error. The client receives a generic message. |
 
-The backend's `npm test` run passed **44 tests** against local MongoDB. The [test files](tests) exercise registration, credential checks, JWT verification, profile updates, token rotation, cookie reuse, logout, workspace validation, membership visibility, owner-only renaming, cross-account isolation concurrent creation, member permissions, duplicate additions and simultaneous requests for the final seat. Six simultaneous creates for one owner produced three successful responses and three conflicts. The backend TypeScript build and the frontend TypeScript/Vite build both passed.
+The backend's `npm test` run passed **48 tests** against local MongoDB. The [test files](tests) exercise registration, credential checks, JWT verification, profile updates, token rotation, cookie reuse, logout, workspace validation, membership visibility, owner-only renaming, cross-account isolation concurrent creation, member permissions, duplicate additions and simultaneous requests for the final seat. Six simultaneous creates for one owner produced three successful responses and three conflicts. The backend TypeScript build and the frontend TypeScript/Vite build both passed.
 
-A headless Chrome check against an isolated MongoDB database exercised registration, login, creation, switching, session recovery, selection after reload, the three-workspace limit, renaming and sign-out. A second account verified that a viewer could read the roster after being added and had no add control. The owner flow also exercised an unknown email. The desktop viewport was 1440 × 900 and the mobile viewport was 390 × 844.
+A headless Chrome check against an isolated MongoDB database exercised registration, login, creation, switching, session recovery, selection after reload, the three-workspace limit, renaming and sign-out. A second account verified that a viewer could read the roster after being added and had no add control. The owner flow also exercised an unknown email, both role changes, cancellation, confirmed removal and adding the user again. The desktop viewport was 1440 × 900 and the mobile viewport was 390 × 844.
 
 Run `npm test` in the backend with TEST_MONGODB_URI unset to use separate local test databases. Test suites clear their test collections. Run `npm run build` in each repository to compile the application. Each repository tracks its own main branch. Local environment files, installed packages and build output stay outside the commits.

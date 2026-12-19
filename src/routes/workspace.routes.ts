@@ -1,4 +1,4 @@
-import { addMember, listMembers } from "../services/member.service.js";
+import { addMember, listMembers, manageMember } from "../services/member.service.js";
 import { emailSchema } from "../validators/auth.validator.js";
 import { Router } from "express";
 import { z } from "zod";
@@ -10,6 +10,10 @@ import { asyncHandler } from "../utils/async-handler.js";
 const memberSchema = z.strictObject({ email: emailSchema, role: z.enum(["admin", "viewer"]) });
 const nameSchema = z.strictObject({ name: z.string().trim().min(2).max(100) });
 const params = z.strictObject({ wid: z.string().regex(/^[a-fA-F0-9]{24}$/, "Invalid workspace ID") });
+const memberParams = params.extend({
+  uid: z.string().regex(/^[a-fA-F0-9]{24}$/, "Invalid member ID").toLowerCase(),
+});
+const roleSchema = memberSchema.pick({ role: true });
 export const workspaceRouter = Router();
 
 workspaceRouter.use((_req, res, next) => {
@@ -36,6 +40,24 @@ workspaceRouter.post("/:wid/members", validate({ params, body: memberSchema }), 
   const member = await addMember(req.user!.id, String(req.params.wid), req.body.email, req.body.role);
   res.status(201).json({ success: true, data: { member } });
 }));
+
+workspaceRouter.patch("/:wid/members/:uid",
+  validate({ params: memberParams, body: roleSchema }),
+  asyncHandler(async (req, res) => {
+    const target = String(req.params.uid);
+    const { role } = req.body;
+    await manageMember(req.user!.id, String(req.params.wid), target, { action: "changeRole", role });
+    res.json({ success: true, data: { member: { id: target, role } } });
+  })
+);
+
+workspaceRouter.delete("/:wid/members/:uid",
+  validate({ params: memberParams }),
+  asyncHandler(async (req, res) => {
+    await manageMember(req.user!.id, String(req.params.wid), String(req.params.uid), { action: "remove" });
+    res.status(204).end();
+  })
+);
 
 workspaceRouter.get("/:wid", validate({ params }), asyncHandler(async (req, res) => {
   const workspace = await getWorkspace(req.user!.id, String(req.params.wid));
