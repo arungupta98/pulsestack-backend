@@ -6,6 +6,14 @@ servers:
   - url: /api/v1
 components:
   schemas:
+    Member:
+      type: object
+      required: [id, name, email, role]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        email: { type: string, format: email, nullable: true }
+        role: { type: string, enum: [owner, admin, viewer] }
     Workspace:
       type: object
       required: [id, name, role, createdAt, updatedAt]
@@ -47,6 +55,78 @@ components:
         type: string
         enum: ["1"]
 paths:
+  /workspaces/{wid}/members:
+    parameters:
+      - name: wid
+        in: path
+        required: true
+        schema: { type: string, pattern: '^[a-fA-F0-9]{24}$' }
+    get:
+      summary: List members of a workspace you belong to
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Team roster including the owner
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      members:
+                        type: array
+                        maxItems: 5
+                        items:
+                          $ref: '#/components/schemas/Member'
+        '400':
+          description: Invalid workspace ID
+        '401':
+          description: Authentication failed
+        '404':
+          description: Workspace missing or inaccessible
+    post:
+      summary: Add a registered user to a workspace you own
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, role]
+              properties:
+                email: { type: string, format: email, maxLength: 254 }
+                role: { type: string, enum: [admin, viewer] }
+      responses:
+        '201':
+          description: Membership created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      member:
+                        $ref: '#/components/schemas/Member'
+        '400':
+          description: Invalid workspace ID or request body
+        '401':
+          description: Authentication failed
+        '403':
+          description: Only owners may add members
+        '404':
+          description: Workspace inaccessible or account missing
+        '409':
+          description: Already a member or all five seats occupied
   /workspaces/{wid}:
     parameters:
       - name: wid

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { MESSAGES, VALIDATION_LIMITS } from "../constants/index.js";
 
-const emailSchema = z
+export const emailSchema = z
   .string({
     error: (issue) =>
       issue.input === undefined

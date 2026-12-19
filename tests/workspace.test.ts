@@ -26,7 +26,7 @@ test("workspace API", async t => {
     headers: { "Content-Type": "application/json", ...(token && { Authorization: "Bearer " + token }) },
     body: JSON.stringify(body),
   });
-  const [alice, bob] = await User.create(["Alice", "Bob"].map(name => ({
+  const [alice, bob, carol, dan, eve, fred] = await User.create(["Alice", "Bob", "Carol", "Dan", "Eve", "Fred"].map(name => ({
     name, email: name.toLowerCase() + "@example.org", passwordHash: "unused-test-password-hash",
   })));
   const a = signAccessToken(alice.id, alice.email);
@@ -118,5 +118,54 @@ test("workspace API", async t => {
       assert.deepEqual(await foreign.json(), await missing.json());
     }
     assert.equal((await Workspace.findById(other.id).orFail()).name, other.name);
+  });
+
+  const c = signAccessToken(carol.id, carol.email);
+  const invite = { email: "  CAROL@example.org ", role: "viewer" };
+  const members = (token?: string, body?: object, wid = id) => fetch(url + "/" + wid + "/members", {
+    method: body ? "POST" : "GET",
+    headers: { "Content-Type": "application/json", ...(token && { Authorization: "Bearer " + token }) },
+    body: JSON.stringify(body),
+  });
+
+  await t.test("members require authentication, valid IDs and strict input", async () => {
+    assert.equal((await members()).status, 401);
+    assert.equal((await members(undefined, invite)).status, 401);
+    assert.equal((await members(a, undefined, "bad")).status, 400);
+    for (const body of [{}, { ...invite, role: "owner" }, { ...invite, email: "invalid" },
+      { ...invite, userId: bob.id }, { ...invite, role: { $ne: "owner" } }]) {
+      assert.equal((await members(a, body)).status, 400);
+    }
+    assert.equal((await members(a, { ...invite, email: "missing@example.org" })).status, 404);
+    assert.equal((await members(a, { ...invite, email: alice.email })).status, 409);
+  });
+
+  await t.test("only owners add users and members see safe profile fields", async () => {
+    assert.equal((await members(c)).status, 404);
+    assert.equal((await members(c, invite)).status, 404);
+    assert.equal((await members(b, invite)).status, 403);
+    const added = await members(a, invite);
+    assert.equal(added.status, 201);
+    const member = { id: carol.id, name: carol.name, email: carol.email, role: "viewer" };
+    assert.deepEqual((await added.json()).data.member, member);
+    const result = await members(c);
+    assert.equal(result.status, 200);
+    assert.equal(result.headers.get("cache-control"), "no-store");
+    assert.deepEqual((await result.json()).data.members.at(-1), member);
+    assert.equal((await members(c, invite)).status, 403);
+    assert.equal((await members(a, invite)).status, 409);
+    assert.equal((await (await detail(id, c)).json()).data.workspace.role, "viewer");
+  });
+
+  await t.test("simultaneous adds claim a single membership and respect the final seat", async () => {
+    const add = (email: string) => members(a, { email, role: "admin" });
+    const duplicate = await Promise.all([add(dan.email), add(dan.email)]);
+    assert.deepEqual(duplicate.map(r => r.status).sort(), [201, 409]);
+    const last = await Promise.all([add(eve.email), add(fred.email)]);
+    assert.deepEqual(last.map(r => r.status).sort(), [201, 409]);
+    assert.equal((await last.find(r => r.status === 409)!.json()).code, "MEMBER_LIMIT_REACHED");
+    const roster = (await (await members(a)).json()).data.members;
+    assert.equal(roster.length, 5);
+    assert.equal(new Set(roster.map((m: { id: string }) => m.id)).size, 5);
   });
 });

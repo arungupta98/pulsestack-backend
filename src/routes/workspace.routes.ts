@@ -1,3 +1,5 @@
+import { addMember, listMembers } from "../services/member.service.js";
+import { emailSchema } from "../validators/auth.validator.js";
 import { Router } from "express";
 import { z } from "zod";
 import { authenticate } from "../middlewares/auth.middleware.js";
@@ -5,6 +7,7 @@ import { validate } from "../middlewares/validate.middleware.js";
 import { createWorkspace, getWorkspace, listWorkspaces, renameWorkspace } from "../services/workspace.service.js";
 import { asyncHandler } from "../utils/async-handler.js";
 
+const memberSchema = z.strictObject({ email: emailSchema, role: z.enum(["admin", "viewer"]) });
 const nameSchema = z.strictObject({ name: z.string().trim().min(2).max(100) });
 const params = z.strictObject({ wid: z.string().regex(/^[a-fA-F0-9]{24}$/, "Invalid workspace ID") });
 export const workspaceRouter = Router();
@@ -22,6 +25,16 @@ workspaceRouter.post("/", validate({ body: nameSchema }), asyncHandler(async (re
 workspaceRouter.get("/", asyncHandler(async (req, res) => {
   const workspaces = await listWorkspaces(req.user!.id);
   res.json({ success: true, data: { workspaces } });
+}));
+
+workspaceRouter.get("/:wid/members", validate({ params }), asyncHandler(async (req, res) => {
+  const members = await listMembers(req.user!.id, String(req.params.wid));
+  res.json({ success: true, data: { members } });
+}));
+
+workspaceRouter.post("/:wid/members", validate({ params, body: memberSchema }), asyncHandler(async (req, res) => {
+  const member = await addMember(req.user!.id, String(req.params.wid), req.body.email, req.body.role);
+  res.status(201).json({ success: true, data: { member } });
 }));
 
 workspaceRouter.get("/:wid", validate({ params }), asyncHandler(async (req, res) => {
