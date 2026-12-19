@@ -2,10 +2,11 @@ import { Router } from "express";
 import { z } from "zod";
 import { authenticate } from "../middlewares/auth.middleware.js";
 import { validate } from "../middlewares/validate.middleware.js";
-import { createWorkspace, listWorkspaces } from "../services/workspace.service.js";
+import { createWorkspace, getWorkspace, listWorkspaces, renameWorkspace } from "../services/workspace.service.js";
 import { asyncHandler } from "../utils/async-handler.js";
 
-const createSchema = z.strictObject({ name: z.string().trim().min(2).max(100) });
+const nameSchema = z.strictObject({ name: z.string().trim().min(2).max(100) });
+const params = z.strictObject({ wid: z.string().regex(/^[a-fA-F0-9]{24}$/, "Invalid workspace ID") });
 export const workspaceRouter = Router();
 
 workspaceRouter.use((_req, res, next) => {
@@ -13,7 +14,7 @@ workspaceRouter.use((_req, res, next) => {
   next();
 }, authenticate);
 
-workspaceRouter.post("/", validate({ body: createSchema }), asyncHandler(async (req, res) => {
+workspaceRouter.post("/", validate({ body: nameSchema }), asyncHandler(async (req, res) => {
   const workspace = await createWorkspace(req.user!.id, req.body.name);
   res.status(201).json({ success: true, data: { workspace } });
 }));
@@ -21,4 +22,14 @@ workspaceRouter.post("/", validate({ body: createSchema }), asyncHandler(async (
 workspaceRouter.get("/", asyncHandler(async (req, res) => {
   const workspaces = await listWorkspaces(req.user!.id);
   res.json({ success: true, data: { workspaces } });
+}));
+
+workspaceRouter.get("/:wid", validate({ params }), asyncHandler(async (req, res) => {
+  const workspace = await getWorkspace(req.user!.id, String(req.params.wid));
+  res.json({ success: true, data: { workspace } });
+}));
+
+workspaceRouter.patch("/:wid", validate({ params, body: nameSchema }), asyncHandler(async (req, res) => {
+  const workspace = await renameWorkspace(req.user!.id, String(req.params.wid), req.body.name);
+  res.json({ success: true, data: { workspace } });
 }));

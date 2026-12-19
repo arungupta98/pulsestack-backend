@@ -15,6 +15,20 @@ components:
         role: { type: string, enum: [owner, admin, viewer] }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+  responses:
+    WorkspaceResult:
+      description: Workspace fields and the signed-in member's role
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              success: { type: boolean }
+              data:
+                type: object
+                properties:
+                  workspace:
+                    $ref: '#/components/schemas/Workspace'
   securitySchemes:
     bearerAuth:
       type: http
@@ -33,6 +47,52 @@ components:
         type: string
         enum: ["1"]
 paths:
+  /workspaces/{wid}:
+    parameters:
+      - name: wid
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: '^[a-fA-F0-9]{24}$'
+    get:
+      summary: Read a workspace as a member
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          $ref: '#/components/responses/WorkspaceResult'
+        '400':
+          description: Invalid workspace ID
+        '401':
+          description: Authentication failed
+        '404':
+          description: Workspace missing or inaccessible
+    patch:
+      summary: Rename a workspace as its owner
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: { type: string, minLength: 2, maxLength: 100 }
+      responses:
+        '200':
+          $ref: '#/components/responses/WorkspaceResult'
+        '400':
+          description: Invalid workspace ID, name or unexpected fields
+        '401':
+          description: Authentication failed
+        '403':
+          description: Member is not the owner
+        '404':
+          description: Workspace missing or inaccessible
   /workspaces:
     post:
       summary: Create a workspace owned by the signed-in user

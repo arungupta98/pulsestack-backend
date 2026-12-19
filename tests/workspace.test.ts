@@ -57,11 +57,66 @@ test("workspace API", async t => {
     assert.equal((await (await request(b)).json()).data.workspaces[0].role, "viewer");
   });
 
+  const detail = (id: string, token?: string, body?: object) => fetch(url + "/" + id, {
+    method: body ? "PATCH" : "GET",
+    headers: { "Content-Type": "application/json", ...(token && { Authorization: "Bearer " + token }) },
+    body: JSON.stringify(body),
+  });
+  const id = (await Workspace.findOne({ ownerId: alice._id }).orFail()).id;
+
+  await t.test("requires authentication and valid IDs for both operations", async () => {
+    for (const body of [undefined, { name: "Updated" }]) {
+      assert.equal((await detail(id, undefined, body)).status, 401);
+      assert.equal((await detail("bad-id", a, body)).status, 400);
+    }
+  });
+
+  await t.test("rejects invalid names, owner overrides and member changes", async () => {
+    for (const body of [{}, { name: " " }, { name: "x".repeat(101) },
+      { name: "New", ownerId: bob.id }, { name: "New", members: [] }]) {
+      assert.equal((await detail(id, a, body)).status, 400);
+    }
+  });
+
+  await t.test("allows viewers and admins to read but only the owner to rename", async () => {
+    for (const role of ["viewer", "admin"]) {
+      await Workspace.updateOne({ _id: id, "members.userId": bob._id },
+        { $set: { "members.$.role": role } });
+      const read = await detail(id, b);
+      assert.equal(read.status, 200);
+      assert.equal(read.headers.get("cache-control"), "no-store");
+      assert.equal((await read.json()).data.workspace.role, role);
+      assert.equal((await detail(id, b, { name: "Forbidden" })).status, 403);
+    }
+    assert.equal((await detail(id, a).then(r => r.json())).data.workspace.name, "Example team");
+    const updated = await detail(id, a, { name: "  Client sites  " });
+    assert.equal(updated.status, 200);
+    assert.equal(updated.headers.get("cache-control"), "no-store");
+    const workspace = (await updated.json()).data.workspace;
+    assert.equal(workspace.id, id);
+    assert.equal(workspace.name, "Client sites");
+    assert.equal(workspace.role, "owner");
+    assert.deepEqual((await (await request(a)).json()).data.workspaces, [workspace]);
+    assert.equal((await (await detail(id, b)).json()).data.workspace.name, "Client sites");
+  });
+
   await t.test("enforces the three-owner-slot limit under concurrent writes", async () => {
     const results = await Promise.all(Array.from({ length: 6 }, (_, i) =>
       request(b, { name: "Team " + i })));
     assert.deepEqual(results.map(r => r.status).sort(), [201, 201, 201, 409, 409, 409]);
     assert.equal((await (await request(b)).json()).data.workspaces.length, 4);
     assert.equal((await (await request(a)).json()).data.workspaces.length, 1);
+  });
+
+  await t.test("hides unrelated workspaces behind the same 404 as missing records", async () => {
+    const other = await Workspace.findOne({ ownerId: bob._id }).orFail();
+    for (const body of [undefined, { name: "Unauthorized" }]) {
+      const foreign = await detail(other.id, a, body);
+      const missing = await detail("000000000000000000000000", a, body);
+      assert.equal(foreign.status, 404);
+      assert.equal(missing.status, 404);
+      assert.deepEqual(await foreign.json(), await missing.json());
+    }
+    assert.equal((await Workspace.findById(other.id).orFail()).name, other.name);
   });
 });

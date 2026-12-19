@@ -1,6 +1,6 @@
 # PulseStack implementation guide
 
-PulseStack lets a user create an account, sign in, and view a verified account overview in the browser. API clients can renew a session, sign out on the server, create workspaces and list the workspaces the signed-in user belongs to.
+PulseStack lets a user create an account, sign in, and view a verified account overview in the browser. API clients can renew a session, sign out on the server, create and list workspaces, read a workspace and rename one they own.
 
 ## What runs where
 
@@ -10,7 +10,7 @@ PulseStack lets a user create an account, sign in, and view a verified account o
 | [Backend](https://github.com/arungupta98/pulsestack-backend) | Express routes requests, Zod checks inputs, and TypeScript services apply account and workspace rules. | [Server startup](src/index.ts), [Express app](src/app.ts) |
 | MongoDB | Mongoose stores users, login sessions and workspaces. Database indexes enforce unique email addresses and workspace ownership limits. | [Models](src/models) |
 
-The backend exposes **nine HTTP operations** across eight paths. The browser uses the health check, registration, login and current-user operations. The workspace overview in the browser displays account information. The workspace creation and listing examples below use the API directly.
+The backend exposes **eleven HTTP operations** across nine paths. The browser uses the health check, registration, login and current-user operations. The workspace overview in the browser displays account information. The workspace creation and listing examples below use the API directly.
 
 ## How a user moves through the browser
 
@@ -37,6 +37,8 @@ The default backend origin is `http://localhost:5000`. Paths in this table inclu
 | POST /api/v1/auth/logout | Origin check and optional refresh cookie | 204 with a cookie deletion header and no body |
 | POST /api/v1/workspaces | Bearer token and name | 201 with the workspace and caller's owner role |
 | GET /api/v1/workspaces | Bearer token | 200 with a newest-first array of memberships shown as workspace summaries |
+| GET /api/v1/workspaces/:wid | Bearer token and workspace ID | 200 with the workspace and the caller's role |
+| PATCH /api/v1/workspaces/:wid | Owner's Bearer token, workspace ID and name | 200 with the renamed workspace |
 
 ### From an HTTP request to MongoDB
 
@@ -72,6 +74,21 @@ The [service](src/services/workspace.service.ts) tries ownership slots 1 through
 
 Listing filters by the authenticated user's membership and orders by creation time, then ID, descending. Each result includes only id, name, the caller's role and timestamps. An account with no memberships receives an empty array. For example, if Alice owns a workspace and Bob is a viewer, they see the same workspace ID with different roles. Bob can still own three workspaces of his own. An unrelated account sees neither the workspace nor its members.
 
+### Read and rename a workspace
+
+Use the id from a creation or list response in place of `:wid`. Both operations require a 24-character hexadecimal MongoDB ID. An invalid ID returns 400. Successful responses use `data.workspace` with id, name, role, createdAt and updatedAt. The server sends `Cache-Control: no-store`.
+
+| Caller | Read details | Rename |
+| --- | --- | --- |
+| Owner | 200 | 200 |
+| Admin or viewer | 200 | 403 |
+| Signed-in non-member | 404 | 404 |
+| No valid access token | 401 | 401 |
+
+The read query matches both the workspace ID and the caller's membership. A missing workspace and a workspace outside the caller's membership return the same 404 response.
+
+To rename a workspace, send `{"name":"Production sites"}`. The server trims the name, enforces the same 2–100 character rule as creation and rejects extra fields. MongoDB checks the owner ID and the caller's owner membership in the same operation that updates the name. This prevents a permission change between a separate authorization check and the write. The workspace ID and memberships stay the same. Members see the new name on their next read.
+
 ## Try the complete API flow in PowerShell
 
 Use a local development database. Run `npm ci` in each repository and create each local `.env` from its example on first setup. Configure MONGODB_URI, a private random JWT_SECRET and the exact CORS_ORIGIN in the backend. Set VITE_API_URL in the frontend to the backend origin. Start MongoDB, then run `npm run dev` in each repository in separate terminals. The default browser origin is `http://localhost:5173`.
@@ -94,6 +111,11 @@ $created = Invoke-RestMethod "$api/workspaces" -Method Post -Headers $auth -Cont
 $created.data.workspace
 (Invoke-RestMethod "$api/workspaces" -Headers $auth).data.workspaces
 
+$workspaceUrl = "$api/workspaces/$($created.data.workspace.id)"
+(Invoke-RestMethod $workspaceUrl -Headers $auth).data.workspace
+$renamed = Invoke-RestMethod $workspaceUrl -Method Patch -Headers $auth -ContentType 'application/json' -Body '{"name":"Production sites"}'
+$renamed.data.workspace
+
 $client = @{ 'X-PulseStack' = '1' }
 $renewed = Invoke-RestMethod "$api/auth/refresh" -Method Post -WebSession $jar -Headers $client
 Invoke-RestMethod "$api/auth/logout" -Method Post -WebSession $jar -Headers $client
@@ -107,13 +129,13 @@ The created workspace and the corresponding list entry have the same ID and owne
 | --- | --- |
 | 400 | Malformed JSON, invalid input or an unexpected field. Validation errors identify the field. |
 | 401 | Incorrect credentials, invalid access token, missing user or unusable refresh session. |
-| 403 | Refresh or logout failed the origin or client-header check. |
-| 404 | No route matched the requested path. |
+| 403 | A member without ownership tried to rename a workspace, or refresh or logout failed the origin or client-header check. |
+| 404 | The workspace is missing or inaccessible, or no route matched the requested path. |
 | 409 | Email already registered or three ownership slots already occupied. |
 | 413 | JSON request exceeded the body limit. |
 | 429 | The per-IP auth rate limit was reached. Registration and login share a limiter. Refresh uses its own limiter. Defaults are 20 requests per 15 minutes. |
 | 500 | Unexpected server error. The client receives a generic message. |
 
-The backend's `npm test` run passed **37 tests** against local MongoDB. The [test files](tests) exercise registration, credential checks, JWT verification, profile updates, token rotation, cookie reuse, logout, workspace validation, membership visibility and concurrent creation. Six simultaneous creates for one owner produced three successful responses and three conflicts. The backend TypeScript build and the frontend TypeScript/Vite build both passed.
+The backend's `npm test` run passed **41 tests** against local MongoDB. The [test files](tests) exercise registration, credential checks, JWT verification, profile updates, token rotation, cookie reuse, logout, workspace validation, membership visibility, owner-only renaming, cross-account isolation and concurrent creation. Six simultaneous creates for one owner produced three successful responses and three conflicts. The backend TypeScript build and the frontend TypeScript/Vite build both passed.
 
 Run `npm test` in the backend with TEST_MONGODB_URI unset to use separate local test databases. Test suites clear their test collections. Run `npm run build` in each repository to compile the application. Each repository tracks its own main branch. Local environment files, installed packages and build output stay outside the commits.

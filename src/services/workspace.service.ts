@@ -36,3 +36,24 @@ export async function listWorkspaces(userId: string) {
     .sort({ createdAt: -1, _id: -1 });
   return workspaces.map(workspace => present(workspace, userId));
 }
+
+export async function getWorkspace(userId: string, id: string) {
+  const workspace = await Workspace.findOne({ _id: id, "members.userId": userId });
+  if (!workspace) throw new AppError("Workspace not found", 404);
+  return present(workspace, userId);
+}
+
+export async function renameWorkspace(userId: string, id: string, name: string) {
+  // Check ownership in the write itself so a role change cannot race the rename.
+  const workspace = await Workspace.findOneAndUpdate(
+    { _id: id, ownerId: userId, members: { $elemMatch: { userId, role: "owner" } } },
+    { $set: { name } },
+    { returnDocument: "after", runValidators: true }
+  );
+  if (workspace) return present(workspace, userId);
+
+  if (await Workspace.exists({ _id: id, "members.userId": userId })) {
+    throw new AppError("Only the workspace owner can rename it", 403);
+  }
+  throw new AppError("Workspace not found", 404);
+}
