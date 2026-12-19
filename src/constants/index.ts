@@ -11,6 +11,7 @@ export const APP_CONFIG = {
 } as const;
 
 export const API_ROUTES = {
+  WORKSPACES: "/api/v1/workspaces",
   ROOT: "/",
   HEALTH_LIVE: "/api/v1/health/live",
   AUTH_BASE: "/api/v1/auth",

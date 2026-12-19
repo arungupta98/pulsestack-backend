@@ -1,3 +1,4 @@
+import { workspaceRouter } from "./routes/workspace.routes.js";
 import cors from "cors";
 import express, { type Express } from "express";
 import { API_ROUTES, APP_CONFIG } from "./constants/index.js";
@@ -67,6 +68,8 @@ export function createApp(options: AppOptions = {}): Express {
   });
 
   app.use(API_ROUTES.AUTH_BASE, createAuthRouter(corsOrigin, options.rateLimit));
+
+  app.use(API_ROUTES.WORKSPACES, workspaceRouter);
 
   app.use(notFoundMiddleware);
   app.use(errorMiddleware);

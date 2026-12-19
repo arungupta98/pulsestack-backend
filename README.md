@@ -1,4 +1,6 @@
-# PulseStack Backend — Authentication API
+# PulseStack Backend — Authentication and Workspace APIs
+
+Read the [implementation guide](IMPLEMENTATION.md) for the frontend and backend flows, workspace examples, data model and test results.
 
 ## Sessions
 
