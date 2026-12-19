@@ -1,0 +1,68 @@
+openapi: 3.0.3
+info:
+  title: PulseStack session API
+  version: 1.0.0
+servers:
+  - url: /api/v1
+components:
+  securitySchemes:
+    refreshCookie:
+      type: apiKey
+      in: cookie
+      name: ps_refresh
+  parameters:
+    client:
+      name: X-PulseStack
+      in: header
+      description: Required when Origin is absent. Browser Origin must match CORS_ORIGIN.
+      schema:
+        type: string
+        enum: ["1"]
+paths:
+  /auth/refresh:
+    post:
+      summary: Rotate the HttpOnly cookie from login and issue a new access token
+      parameters:
+        - $ref: '#/components/parameters/client'
+      security:
+        - refreshCookie: []
+      responses:
+        '200':
+          description: Renewed session
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  message: { type: string }
+                  data:
+                    type: object
+                    properties:
+                      token: { type: string }
+                      user: { type: object }
+        '401':
+          description: Missing, invalid, expired, revoked or reused cookie
+        '403':
+          description: Untrusted origin or missing client header
+        '429':
+          description: Rate limit exceeded
+  /auth/logout:
+    post:
+      summary: Revoke the current refresh session and clear its cookie
+      parameters:
+        - $ref: '#/components/parameters/client'
+      security:
+        - refreshCookie: []
+        - {}
+      responses:
+        '204':
+          description: Cookie cleared even if the session was absent
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+        '403':
+          description: Untrusted origin or missing client header
