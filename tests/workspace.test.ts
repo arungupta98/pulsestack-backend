@@ -1,3 +1,4 @@
+import dns from "node:dns/promises";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
@@ -219,5 +220,77 @@ test("workspace API", async t => {
     assert.deepEqual((await (await request(c)).json()).data.workspaces, []);
     assert.equal((await (await members(a)).json()).data.members.length, 4);
     assert.equal((await members(a, invite)).status, 201);
+  });
+
+  const monitors = (token?: string, body?: object, wid = id) => fetch(url + "/" + wid + "/monitors", {
+    method: body ? "POST" : "GET",
+    headers: { "Content-Type": "application/json", ...(token && { Authorization: "Bearer " + token }) },
+    body: JSON.stringify(body),
+  });
+  const sample = { name: "  Public API  ", url: "https://1.1.1.1/health" };
+
+  await t.test("monitor requests require membership and creation requires admin or owner", async () => {
+    const other = await Workspace.findOne({ ownerId: bob._id }).orFail();
+    for (const body of [undefined, sample]) {
+      assert.equal((await monitors(undefined, body)).status, 401);
+      assert.equal((await monitors(a, body, "bad")).status, 400);
+      assert.equal((await monitors(a, body, other.id)).status, 404);
+    }
+    assert.equal((await monitors(c, sample)).status, 403);
+    assert.deepEqual((await (await monitors(c)).json()).data.monitors, []);
+  });
+
+  await t.test("rejects disallowed URLs and unsafe settings before insertion", async () => {
+    for (const url of ["file:///etc", "http://localhost", "https://service.internal",
+      "http://127.1", "http://0x7f000001", "http://2130706433", "http://%31%32%37.0.0.1",
+      "http://169.254.169.254", "http://10.0.0.1", "http://192.168.0.1", "https://[::1]",
+      "https://[::ffff:127.0.0.1]", "https://[2001:db8::1]", "https://[fc00::1]",
+      "http://1.1.1.1:8080", "https://user@1.1.1.1", "https://1.1.1.1/?key=test",
+      "http://1.1.1.1/#x", "https://224.0.0.1", "https://100.64.0.1"]) {
+      assert.equal((await monitors(a, { ...sample, url })).status, 400, url);
+    }
+    for (const field of [{ method: "POST" }, { intervalSec: 30 }, { timeoutMs: 10001 },
+      { expectedStatusMax: 199 }, { expectedStatusMin: 0 }, { failureThreshold: 0 },
+      { recoveryThreshold: 11 }, { headers: {} }, { enabled: "true" }, { workspaceId: id }]) {
+      assert.equal((await monitors(a, { ...sample, ...field })).status, 400);
+    }
+  });
+
+  await t.test("checks both DNS families on every create and fails closed", async t => {
+    t.mock.method(dns, "resolve4", async () => ["1.1.1.1"]);
+    const ipv6 = t.mock.method(dns, "resolve6", async () => ["2606:4700:4700::1111"]);
+    const input = { ...sample, url: "https://api.example.com" };
+    const created = await monitors(b, input);
+    assert.equal(created.status, 201);
+    const { data: { monitor } } = await created.json();
+    assert.equal(monitor.name, "Public API");
+    assert.equal(monitor.url, "https://api.example.com/");
+    assert.equal(monitor.currentState, "UNKNOWN");
+    assert.equal(monitor.lastCheckAt, null);
+    assert.equal(monitor.intervalSec, 60);
+    assert.equal(monitor.timeoutMs, 5000);
+    ipv6.mock.mockImplementation(async () => ["::1"]);
+    assert.equal((await monitors(b, input)).status, 400);
+    ipv6.mock.mockImplementation(async () => { throw new Error("DNS failed"); });
+    assert.equal((await monitors(b, input)).status, 400);
+    assert.deepEqual((await (await monitors(c)).json()).data.monitors, [monitor]);
+  });
+
+  await t.test("saves custom settings and returns newest first", async () => {
+    const response = await monitors(a, { ...sample, method: "HEAD", intervalSec: 600, enabled: false });
+    assert.equal(response.status, 201);
+    const first = (await (await monitors(c)).json()).data.monitors[0];
+    assert.equal(first.method, "HEAD");
+    assert.equal(first.currentState, "PAUSED");
+    assert.equal(first.intervalSec, 600);
+    assert.equal(first._id, undefined);
+  });
+
+  await t.test("limits concurrent monitor creation to ten per workspace", async () => {
+    const results = await Promise.all(Array.from({ length: 11 }, (_, i) =>
+      monitors(b, { ...sample, name: "Site " + i })));
+    assert.equal(results.filter(r => r.status === 201).length, 8);
+    assert.equal(results.filter(r => r.status === 409).length, 3);
+    assert.equal((await (await monitors(a)).json()).data.monitors.length, 10);
   });
 });

@@ -1,5 +1,8 @@
 import { addMember, listMembers, manageMember } from "../services/member.service.js";
 import { emailSchema } from "../validators/auth.validator.js";
+import { createMonitor, listMonitors } from "../services/monitor.service.js";
+import { monitorSchema } from "../validators/monitor.validator.js";
+import { rateLimit } from "express-rate-limit";
 import { Router } from "express";
 import { z } from "zod";
 import { authenticate } from "../middlewares/auth.middleware.js";
@@ -30,6 +33,21 @@ workspaceRouter.get("/", asyncHandler(async (req, res) => {
   const workspaces = await listWorkspaces(req.user!.id);
   res.json({ success: true, data: { workspaces } });
 }));
+
+workspaceRouter.get("/:wid/monitors", validate({ params }), asyncHandler(async (req, res) => {
+  const monitors = await listMonitors(req.user!.id, String(req.params.wid));
+  res.json({ success: true, data: { monitors } });
+}));
+
+workspaceRouter.post("/:wid/monitors",
+  rateLimit({ windowMs: 60_000, limit: 60, keyGenerator: req => req.user!.id,
+    message: { success: false, message: "Too many monitor requests. Try again in a minute." } }),
+  validate({ params, body: monitorSchema }),
+  asyncHandler(async (req, res) => {
+    const monitor = await createMonitor(req.user!.id, String(req.params.wid), req.body);
+    res.status(201).json({ success: true, data: { monitor } });
+  })
+);
 
 workspaceRouter.get("/:wid/members", validate({ params }), asyncHandler(async (req, res) => {
   const members = await listMembers(req.user!.id, String(req.params.wid));
