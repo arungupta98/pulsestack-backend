@@ -23,6 +23,26 @@ components:
         role: { type: string, enum: [owner, admin, viewer] }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    Monitor:
+      type: object
+      required:
+        [id, name, url, method, intervalSec, timeoutMs, expectedStatusMin, expectedStatusMax, failureThreshold, recoveryThreshold, enabled, configVersion, currentState, createdAt]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        url: { type: string, format: uri }
+        method: { type: string, enum: [GET, HEAD] }
+        intervalSec: { type: integer, enum: [60, 300, 600] }
+        timeoutMs: { type: integer, minimum: 1000, maximum: 10000 }
+        expectedStatusMin: { type: integer, minimum: 100, maximum: 599 }
+        expectedStatusMax: { type: integer, minimum: 100, maximum: 599 }
+        failureThreshold: { type: integer, minimum: 1, maximum: 10 }
+        recoveryThreshold: { type: integer, minimum: 1, maximum: 10 }
+        enabled: { type: boolean }
+        configVersion: { type: integer, minimum: 1 }
+        currentState: { type: string, enum: [UNKNOWN, UP, DEGRADED, DOWN, PAUSED] }
+        lastCheckAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
   responses:
     WorkspaceResult:
       description: Workspace fields and the signed-in member's role
@@ -55,6 +75,88 @@ components:
         type: string
         enum: ["1"]
 paths:
+  /workspaces/{wid}/monitors:
+    parameters:
+      - name: wid
+        in: path
+        required: true
+        schema: { type: string, pattern: '^[a-fA-F0-9]{24}$' }
+    get:
+      summary: List monitors in a workspace you belong to
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Monitors belonging to the workspace
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      monitors:
+                        type: array
+                        maxItems: 10
+                        items:
+                          $ref: '#/components/schemas/Monitor'
+        '400':
+          description: Invalid workspace ID
+        '401':
+          description: Authentication failed
+        '404':
+          description: Workspace missing or inaccessible
+    post:
+      summary: Create a public HTTP(S) monitor in a workspace (owner or admin)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, url]
+              properties:
+                name: { type: string, minLength: 2, maxLength: 100 }
+                url: { type: string, minLength: 1, maxLength: 2048 }
+                method: { type: string, enum: [GET, HEAD], default: GET }
+                intervalSec: { type: integer, enum: [60, 300, 600], default: 60 }
+                timeoutMs: { type: integer, minimum: 1000, maximum: 10000, default: 5000 }
+                expectedStatusMin: { type: integer, minimum: 100, maximum: 599, default: 200 }
+                expectedStatusMax: { type: integer, minimum: 100, maximum: 599, default: 299 }
+                failureThreshold: { type: integer, minimum: 1, maximum: 10, default: 2 }
+                recoveryThreshold: { type: integer, minimum: 1, maximum: 10, default: 1 }
+                enabled: { type: boolean, default: true }
+      responses:
+        '201':
+          description: Monitor created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      monitor:
+                        $ref: '#/components/schemas/Monitor'
+        '400':
+          description: Invalid workspace ID, monitor payload, or disallowed URL
+        '401':
+          description: Authentication failed
+        '403':
+          description: Viewers cannot create monitors
+        '404':
+          description: Workspace missing or inaccessible
+        '409':
+          description: Workspace monitor quota (10) reached
+        '429':
+          description: Rate limit exceeded
   /workspaces/{wid}/members/{uid}:
     parameters:
       - name: wid
