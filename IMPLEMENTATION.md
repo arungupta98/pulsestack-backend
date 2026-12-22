@@ -124,6 +124,12 @@ MongoDB checks that the caller owns the workspace, has the owner membership and 
 
 Invalid IDs and unsupported roles return 400. An authenticated non-owner member receives 403. An inaccessible workspace or missing target returns 404. Targeting the owner as the owner returns 409 with code OWNER_PROTECTED.
 
+### View and create monitors
+
+Any workspace member (`owner`, `admin`, or `viewer`) can list monitors (`GET /api/v1/workspaces/:wid/monitors`). Only `owner` and `admin` roles can create monitors (`POST /api/v1/workspaces/:wid/monitors`), up to 10 monitors per workspace.
+
+Monitor creation validates the payload with `monitorSchema` (`GET`/`HEAD` method, `intervalSec` of `60`/`300`/`600`, `timeoutMs` between `1000` and `10000`, `expectedStatusMin <= expectedStatusMax`, failure/recovery thresholds `1`–`10`, and `enabled` flag) and checks the target URL with `validatePublicUrl` to block private, loopback, link-local, or non-HTTP(S) addresses. New monitors start with `configVersion: 1` and `currentState` set to `UNKNOWN` when enabled or `PAUSED` when disabled.
+
 ## Try the complete API flow in PowerShell
 
 Use a local development database. Run `npm ci` in each repository and create each local `.env` from its example on first setup. Configure MONGODB_URI, a private random JWT_SECRET and the exact CORS_ORIGIN in the backend. Set VITE_API_URL in the frontend to the backend origin. Start MongoDB, then run `npm run dev` in each repository in separate terminals. The default browser origin is `http://localhost:5173`.
