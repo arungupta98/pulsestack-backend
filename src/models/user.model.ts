@@ -1,3 +1,4 @@
+import { MODEL } from "../constants/database.js";
 import mongoose, { Schema, type HydratedDocument, type Model } from "mongoose";
 import { VALIDATION_LIMITS } from "../constants/index.js";
 
@@ -36,10 +37,7 @@ export function toPublicUserDto(user: IUser): PublicUserDto {
   };
 }
 
-function sanitizeUserSerialization(
-  _doc: unknown,
-  ret: Record<string, unknown>
-): Record<string, unknown> {
+function sanitizeUserSerialization(_doc: unknown, ret: Record<string, unknown>): Record<string, unknown> {
   delete ret.passwordHash;
   delete ret.__v;
   return ret;
@@ -79,5 +77,4 @@ const userSchema = new Schema<IUser>(
   }
 );
 
-export const User: Model<IUser> =
-  mongoose.models.User ?? mongoose.model<IUser>("User", userSchema);
+export const User: Model<IUser> = mongoose.models.User ?? mongoose.model<IUser>(MODEL.USER, userSchema);

@@ -75,6 +75,192 @@ components:
         type: string
         enum: ["1"]
 paths:
+  /workspaces/{wid}/monitors/{mid}/pause:
+    parameters:
+      - name: wid
+        in: path
+        required: true
+        schema: { type: string, pattern: '^[a-fA-F0-9]{24}$' }
+      - name: mid
+        in: path
+        required: true
+        schema: { type: string, pattern: '^[a-fA-F0-9]{24}$' }
+    post:
+      summary: Pause a monitor as a workspace owner or admin
+      description: No body required. Repeated requests return the paused monitor without incrementing configVersion again.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Monitor with enabled set to false and currentState set to PAUSED
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    required: [monitor]
+                    properties:
+                      monitor:
+                        $ref: '#/components/schemas/Monitor'
+        '400':
+          description: Invalid workspace ID, monitor ID or unexpected body fields
+        '401':
+          description: Authentication failed
+        '403':
+          description: Viewers cannot pause monitors
+        '404':
+          description: Workspace inaccessible or monitor absent from this workspace
+        '429':
+          description: Monitor write rate limit exceeded
+  /workspaces/{wid}/monitors/{mid}/resume:
+    parameters:
+      - name: wid
+        in: path
+        required: true
+        schema: { type: string, pattern: '^[a-fA-F0-9]{24}$' }
+      - name: mid
+        in: path
+        required: true
+        schema: { type: string, pattern: '^[a-fA-F0-9]{24}$' }
+    post:
+      summary: Resume a monitor as a workspace owner or admin
+      description: No body required. Repeated requests return the enabled monitor without incrementing configVersion again.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Monitor with enabled set to true and currentState reset to UNKNOWN on resume
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    required: [monitor]
+                    properties:
+                      monitor:
+                        $ref: '#/components/schemas/Monitor'
+        '400':
+          description: Invalid workspace ID, monitor ID or unexpected body fields
+        '401':
+          description: Authentication failed
+        '403':
+          description: Viewers cannot resume monitors
+        '404':
+          description: Workspace inaccessible or monitor absent from this workspace
+        '429':
+          description: Monitor write rate limit exceeded
+  /workspaces/{wid}/monitors/{mid}:
+    parameters:
+      - name: wid
+        in: path
+        required: true
+        schema: { type: string, pattern: '^[a-fA-F0-9]{24}$' }
+      - name: mid
+        in: path
+        required: true
+        schema: { type: string, pattern: '^[a-fA-F0-9]{24}$' }
+    get:
+      summary: Get a monitor as a workspace owner, admin or viewer
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Requested monitor in the specified workspace
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    required: [monitor]
+                    properties:
+                      monitor:
+                        $ref: '#/components/schemas/Monitor'
+        '400':
+          description: Invalid workspace or monitor ID
+        '401':
+          description: Authentication failed
+        '404':
+          description: Monitor missing from this workspace or workspace inaccessible
+    patch:
+      summary: Update monitor configuration as a workspace owner or admin
+      description: Supply at least one setting. Omitted fields retain their values. Only a configuration change increments configVersion. The resulting minimum status must not exceed the maximum.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              additionalProperties: false
+              properties:
+                name: { type: string, minLength: 2, maxLength: 100 }
+                url: { type: string, minLength: 1, maxLength: 2048 }
+                method: { type: string, enum: [GET, HEAD] }
+                intervalSec: { type: integer, enum: [60, 300, 600] }
+                timeoutMs: { type: integer, minimum: 1000, maximum: 10000 }
+                expectedStatusMin: { type: integer, minimum: 100, maximum: 599 }
+                expectedStatusMax: { type: integer, minimum: 100, maximum: 599 }
+                failureThreshold: { type: integer, minimum: 1, maximum: 10 }
+                recoveryThreshold: { type: integer, minimum: 1, maximum: 10 }
+      responses:
+        '200':
+          description: Updated monitor
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    required: [monitor]
+                    properties:
+                      monitor:
+                        $ref: '#/components/schemas/Monitor'
+        '400':
+          description: Invalid IDs, settings, status range or URL
+        '401':
+          description: Authentication failed
+        '403':
+          description: Viewer cannot edit monitors
+        '404':
+          description: Monitor missing from this workspace or workspace inaccessible
+        '409':
+          description: Monitor or permissions changed during update. Reload before retrying.
+        '429':
+          description: Monitor write rate limit exceeded
+    delete:
+      summary: Permanently delete a monitor as a workspace owner or admin
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Monitor removed and one slot freed. The response has no body.
+        '400':
+          description: Invalid workspace or monitor ID
+        '401':
+          description: Authentication failed
+        '403':
+          description: Viewers cannot delete monitors
+        '404':
+          description: Workspace inaccessible or monitor missing from the workspace
+        '429':
+          description: Monitor write rate limit exceeded
   /workspaces/{wid}/monitors:
     parameters:
       - name: wid

@@ -209,3 +209,11 @@ See `.env.example`:
 1. Sign in via `POST http://localhost:5000/api/v1/auth/login` and copy `data.token`.
 2. Send `GET http://localhost:5000/api/v1/auth/me` with header `Authorization: Bearer <token>`.
 3. Verify `200 OK`, `Cache-Control: no-store`, and `data.user` fields (without `passwordHash`).
+
+## Backend architecture
+
+Use `src/routes` for endpoint registration and middleware order. Put Zod schemas in `src/validators` and translate HTTP requests and responses in `src/controllers`. Keep authorization and database writes in `src/services`. Scope each workspace write by workspace ID and the actor's current membership. Models define persistence and indexes. Shared database helpers belong in `src/utils`, independent of Express.
+
+Use `src/constants` for paths, role names, monitor states, quotas, messages and database field paths. Keep the OpenAPI contract and integration tests in sync with endpoint changes. The frontend owns the presentation layer and its ViewModels.
+
+Run `npm run check` for TypeScript, unused declarations, inline application strings and service dependencies. Run `npm run build` and `npm test` with an isolated test database before merging.

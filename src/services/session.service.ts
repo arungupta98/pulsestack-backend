@@ -1,17 +1,19 @@
+import { RETURN_UPDATED } from "../constants/database.js";
 import { createHash, randomBytes } from "node:crypto";
-import { MESSAGES } from "../constants/index.js";
+import { AUTH_CONFIG, MESSAGES } from "../constants/index.js";
 import { Session } from "../models/session.model.js";
 import { User, toPublicUserDto } from "../models/user.model.js";
 import { AppError } from "../utils/app-error.js";
 import { signAccessToken } from "../utils/jwt.js";
 
-const newToken = () => randomBytes(32).toString("hex");
-const hash = (token: string) => createHash("sha256").update(token).digest("hex");
+const newToken = () => randomBytes(32).toString(AUTH_CONFIG.TOKEN_ENCODING);
+const hash = (token: string) =>
+  createHash(AUTH_CONFIG.TOKEN_HASH).update(token).digest(AUTH_CONFIG.TOKEN_ENCODING);
 const unauthorized = () => new AppError(MESSAGES.AUTH.AUTH_REQUIRED, 401);
 
 export async function startSession(userId: string) {
   const value = newToken();
-  const expires = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+  const expires = new Date(Date.now() + AUTH_CONFIG.REFRESH_LIFETIME_MS);
   await Session.create({ userId, tokenHash: hash(value), expiresAt: expires });
   return { value, expires };
 }
@@ -31,7 +33,7 @@ export async function rotateSession(value?: string) {
   const session = await Session.findOneAndUpdate(
     { tokenHash, revokedAt: null, expiresAt: { $gt: new Date() } },
     { $set: { tokenHash: hash(next) }, $push: { usedHashes: tokenHash } },
-    { returnDocument: "after", projection: { userId: 1, expiresAt: 1 } }
+    { returnDocument: RETURN_UPDATED, projection: { userId: 1, expiresAt: 1 } }
   );
   if (!session) {
     await revokeSession(value);

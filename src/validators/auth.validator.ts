@@ -1,12 +1,10 @@
 import { z } from "zod";
-import { MESSAGES, VALIDATION_LIMITS } from "../constants/index.js";
+import { MESSAGES, VALIDATION_LIMITS, TEXT_ENCODING } from "../constants/index.js";
 
 export const emailSchema = z
   .string({
     error: (issue) =>
-      issue.input === undefined
-        ? MESSAGES.VALIDATION.EMAIL_REQUIRED
-        : MESSAGES.VALIDATION.EMAIL_STRING,
+      issue.input === undefined ? MESSAGES.VALIDATION.EMAIL_REQUIRED : MESSAGES.VALIDATION.EMAIL_STRING,
   })
   .trim()
   .min(1, MESSAGES.VALIDATION.EMAIL_REQUIRED)
@@ -27,9 +25,7 @@ export const registerSchema = z
     name: z
       .string({
         error: (issue) =>
-          issue.input === undefined
-            ? MESSAGES.VALIDATION.NAME_REQUIRED
-            : MESSAGES.VALIDATION.NAME_STRING,
+          issue.input === undefined ? MESSAGES.VALIDATION.NAME_REQUIRED : MESSAGES.VALIDATION.NAME_STRING,
       })
       .trim()
       .min(1, MESSAGES.VALIDATION.NAME_REQUIRED)
@@ -51,14 +47,9 @@ export const registerSchema = z
       .pipe(
         z
           .string()
-          .min(
-            VALIDATION_LIMITS.MIN_PASSWORD_LENGTH,
-            MESSAGES.VALIDATION.PASSWORD_MIN
-          )
+          .min(VALIDATION_LIMITS.MIN_PASSWORD_LENGTH, MESSAGES.VALIDATION.PASSWORD_MIN)
           .refine(
-            (value) =>
-              Buffer.byteLength(value, "utf8") <=
-              VALIDATION_LIMITS.BCRYPT_MAX_PASSWORD_BYTES,
+            (value) => Buffer.byteLength(value, TEXT_ENCODING) <= VALIDATION_LIMITS.BCRYPT_MAX_PASSWORD_BYTES,
             MESSAGES.VALIDATION.PASSWORD_MAX_BYTES
           )
       ),

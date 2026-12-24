@@ -4,13 +4,13 @@ PulseStack lets users create an account, sign in, create and switch workspaces, 
 
 ## What runs where
 
-| Component | What it does | Where to start reading |
-| --- | --- | --- |
-| [Frontend](https://github.com/arungupta98/pulsestack-frontend) | React and TypeScript render account forms, the workspace overview, switcher and general settings. Vite serves and bundles the app. | `src/App.tsx`, `src/pages/` |
-| [Backend](https://github.com/arungupta98/pulsestack-backend) | Express routes requests, Zod checks inputs, and TypeScript services apply account and workspace rules. | [Server startup](src/index.ts), [Express app](src/app.ts) |
-| MongoDB | Mongoose stores users, login sessions and workspaces. Database indexes enforce unique email addresses and workspace ownership limits. | [Models](src/models) |
+| Component                                                      | What it does                                                                                                                          | Where to start reading                                    |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| [Frontend](https://github.com/arungupta98/pulsestack-frontend) | React and TypeScript render account forms, the workspace overview, switcher and general settings. Vite serves and bundles the app.    | `src/App.tsx`, `src/pages/`                               |
+| [Backend](https://github.com/arungupta98/pulsestack-backend)   | Express routes requests, Zod checks inputs, and TypeScript services apply account and workspace rules.                                | [Server startup](src/index.ts), [Express app](src/app.ts) |
+| MongoDB                                                        | Mongoose stores users, login sessions and workspaces. Database indexes enforce unique email addresses and workspace ownership limits. | [Models](src/models)                                      |
 
-The backend exposes **fifteen HTTP operations** across eleven paths. The browser uses the health check, all five authentication operations and all eight workspace and membership operations. The root endpoint reports service status.
+The backend exposes **twenty-two HTTP operations** across fifteen paths. The browser uses the health check, all five authentication operations and all eight workspace and membership operations. The root endpoint reports service status.
 
 ## How a user moves through the browser
 
@@ -29,23 +29,28 @@ The desktop sidebar, mobile navigation, empty state and name form follow the sup
 
 The default backend origin is `http://localhost:5000`. Paths in this table include their full prefix.
 
-| Method and path | Input | Successful result |
-| --- | --- | --- |
-| GET / | None | 200 with service name and running status |
-| GET /api/v1/health/live | None | 200 with status and an ISO timestamp |
-| POST /api/v1/auth/register | Name, email, password | 201 with the public user profile |
-| POST /api/v1/auth/login | Email, password | 200 with user, access token and a refresh cookie |
-| GET /api/v1/auth/me | Bearer token | 200 with the latest profile from MongoDB |
-| POST /api/v1/auth/refresh | Refresh cookie and origin check | 200 with user, fresh access token and replacement cookie |
-| POST /api/v1/auth/logout | Origin check and optional refresh cookie | 204 with a cookie deletion header and no body |
-| PATCH /api/v1/workspaces/:wid/members/:uid | Owner's Bearer token, workspace ID, user ID and role | 200 with the user ID and new role in data.member |
-| DELETE /api/v1/workspaces/:wid/members/:uid | Owner's Bearer token, workspace ID and user ID | 204 with an empty body |
-| GET /api/v1/workspaces/:wid/members | Member's Bearer token and workspace ID | 200 with the team roster in data.members |
-| POST /api/v1/workspaces/:wid/members | Owner's Bearer token, workspace ID, email and role | 201 with the new membership in data.member |
-| POST /api/v1/workspaces | Bearer token and name | 201 with the workspace and caller's owner role |
-| GET /api/v1/workspaces | Bearer token | 200 with a newest-first array of memberships shown as workspace summaries |
-| GET /api/v1/workspaces/:wid | Bearer token and workspace ID | 200 with the workspace and the caller's role |
-| PATCH /api/v1/workspaces/:wid | Owner's Bearer token, workspace ID and name | 200 with the renamed workspace |
+| Method and path                             | Input                                                | Successful result                                                         |
+| ------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------- |
+| GET /                                       | None                                                 | 200 with service name and running status                                  |
+| GET /api/v1/health/live                     | None                                                 | 200 with status and an ISO timestamp                                      |
+| POST /api/v1/auth/register                  | Name, email, password                                | 201 with the public user profile                                          |
+| POST /api/v1/auth/login                     | Email, password                                      | 200 with user, access token and a refresh cookie                          |
+| POST /api/v1/workspaces/:wid/monitors/:mid/resume | Owner or admin token and both IDs | 200 with the enabled monitor in data.monitor |
+| POST /api/v1/workspaces/:wid/monitors/:mid/pause | Owner or admin token and both IDs | 200 with the paused monitor in data.monitor |
+| DELETE /api/v1/workspaces/:wid/monitors/:mid | Owner or admin token and both IDs | 204 with an empty body |
+| PATCH /api/v1/workspaces/:wid/monitors/:mid | Owner or admin token, both IDs and changed settings | 200 with the updated data.monitor |
+| GET /api/v1/workspaces/:wid/monitors/:mid   | Member’s Bearer token, workspace ID and monitor ID   | 200 with data.monitor                                                     |
+| GET /api/v1/auth/me                         | Bearer token                                         | 200 with the latest profile from MongoDB                                  |
+| POST /api/v1/auth/refresh                   | Refresh cookie and origin check                      | 200 with user, fresh access token and replacement cookie                  |
+| POST /api/v1/auth/logout                    | Origin check and optional refresh cookie             | 204 with a cookie deletion header and no body                             |
+| PATCH /api/v1/workspaces/:wid/members/:uid  | Owner's Bearer token, workspace ID, user ID and role | 200 with the user ID and new role in data.member                          |
+| DELETE /api/v1/workspaces/:wid/members/:uid | Owner's Bearer token, workspace ID and user ID       | 204 with an empty body                                                    |
+| GET /api/v1/workspaces/:wid/members         | Member's Bearer token and workspace ID               | 200 with the team roster in data.members                                  |
+| POST /api/v1/workspaces/:wid/members        | Owner's Bearer token, workspace ID, email and role   | 201 with the new membership in data.member                                |
+| POST /api/v1/workspaces                     | Bearer token and name                                | 201 with the workspace and caller's owner role                            |
+| GET /api/v1/workspaces                      | Bearer token                                         | 200 with a newest-first array of memberships shown as workspace summaries |
+| GET /api/v1/workspaces/:wid                 | Bearer token and workspace ID                        | 200 with the workspace and the caller's role                              |
+| PATCH /api/v1/workspaces/:wid               | Owner's Bearer token, workspace ID and name          | 200 with the renamed workspace                                            |
 
 ### From an HTTP request to MongoDB
 
@@ -85,12 +90,12 @@ Listing filters by the authenticated user's membership and orders by creation ti
 
 Use the id from a creation or list response in place of `:wid`. Both operations require a 24-character hexadecimal MongoDB ID. An invalid ID returns 400. Successful responses use `data.workspace` with id, name, role, createdAt and updatedAt. The server sends `Cache-Control: no-store`.
 
-| Caller | Read details | Rename |
-| --- | --- | --- |
-| Owner | 200 | 200 |
-| Admin or viewer | 200 | 403 |
-| Signed-in non-member | 404 | 404 |
-| No valid access token | 401 | 401 |
+| Caller                | Read details | Rename |
+| --------------------- | ------------ | ------ |
+| Owner                 | 200          | 200    |
+| Admin or viewer       | 200          | 403    |
+| Signed-in non-member  | 404          | 404    |
+| No valid access token | 401          | 401    |
 
 The read query matches both the workspace ID and the caller's membership. A missing workspace and a workspace outside the caller's membership return the same 404 response.
 
@@ -124,9 +129,19 @@ MongoDB checks that the caller owns the workspace, has the owner membership and 
 
 Invalid IDs and unsupported roles return 400. An authenticated non-owner member receives 403. An inaccessible workspace or missing target returns 404. Targeting the owner as the owner returns 409 with code OWNER_PROTECTED.
 
-### View and create monitors
+### Manage monitors
 
 Any workspace member (`owner`, `admin`, or `viewer`) can list monitors (`GET /api/v1/workspaces/:wid/monitors`). Only `owner` and `admin` roles can create monitors (`POST /api/v1/workspaces/:wid/monitors`), up to 10 monitors per workspace.
+
+Any member can read one monitor with `GET /api/v1/workspaces/:wid/monitors/:mid`. The response contains the same fields as a list entry in `data.monitor`. Malformed IDs return 400. Missing monitors, monitors from another workspace and inaccessible workspaces all return 404.
+
+Owners and admins can send a partial update such as `{"timeoutMs":3000}` to `PATCH /api/v1/workspaces/:wid/monitors/:mid`. The API validates changed URLs and checks the resulting status range against saved values. It rejects empty bodies, unknown fields, `enabled` and internal fields. A change increments `configVersion` once. Sending the same settings again leaves the version unchanged. If a concurrent change prevents the write, reload the monitor before retrying (409). Creation, updates, pauses, resumes and deletions share a limit of 60 requests per user per minute.
+
+Owners and admins can pause a monitor with `POST /api/v1/workspaces/:wid/monitors/:mid/pause` and an empty body. The first pause sets `enabled` to false, sets `currentState` to `PAUSED` and increments `configVersion` once. Repeating the request returns the paused monitor with the same version. The last check timestamp and workspace quota stay unchanged.
+
+Owners and admins can resume a paused monitor with `POST /api/v1/workspaces/:wid/monitors/:mid/resume` and an empty body. Resume sets `enabled` to true, resets `currentState` to `UNKNOWN` and increments `configVersion` once. It preserves `lastCheckAt`. An already enabled monitor keeps its current state and version. This endpoint updates the stored configuration only. Scheduling checks requires the worker integration.
+
+Owners and admins can permanently remove a monitor with `DELETE /api/v1/workspaces/:wid/monitors/:mid`. The server returns 204 and frees one slot immediately. Repeating the request returns 404. Viewers receive 403 and non-members receive 404.
 
 Monitor creation validates the payload with `monitorSchema` (`GET`/`HEAD` method, `intervalSec` of `60`/`300`/`600`, `timeoutMs` between `1000` and `10000`, `expectedStatusMin <= expectedStatusMax`, failure/recovery thresholds `1`–`10`, and `enabled` flag) and checks the target URL with `validatePublicUrl` to block private, loopback, link-local, or non-HTTP(S) addresses. New monitors start with `configVersion: 1` and `currentState` set to `UNKNOWN` when enabled or `PAUSED` when disabled.
 
@@ -166,18 +181,18 @@ The created workspace and the corresponding list entry have the same ID and owne
 
 ## Reading errors and test results
 
-| Status | Meaning in this application |
-| --- | --- |
-| 400 | Malformed JSON, invalid input or an unexpected field. Validation errors identify the field. |
-| 401 | Incorrect credentials, invalid access token, missing user or unusable refresh session. |
-| 403 | A member without ownership tried to rename a workspace, or refresh or logout failed the origin or client-header check. |
-| 404 | The workspace is missing or inaccessible, or no route matched the requested path. |
-| 409 | Email already registered or three ownership slots already occupied. |
-| 413 | JSON request exceeded the body limit. |
-| 429 | The per-IP auth rate limit was reached. Registration and login share a limiter. Refresh uses its own limiter. Defaults are 20 requests per 15 minutes. |
-| 500 | Unexpected server error. The client receives a generic message. |
+| Status | Meaning in this application                                                                                                                            |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 400    | Malformed JSON, invalid input or an unexpected field. Validation errors identify the field.                                                            |
+| 401    | Incorrect credentials, invalid access token, missing user or unusable refresh session.                                                                 |
+| 403    | A member without ownership tried to rename a workspace, or refresh or logout failed the origin or client-header check.                                 |
+| 404    | The workspace is missing or inaccessible, or no route matched the requested path.                                                                      |
+| 409    | Email already registered or three ownership slots already occupied.                                                                                    |
+| 413    | JSON request exceeded the body limit.                                                                                                                  |
+| 429    | The per-IP auth rate limit was reached. Registration and login share a limiter. Refresh uses its own limiter. Defaults are 20 requests per 15 minutes. |
+| 500    | Unexpected server error. The client receives a generic message.                                                                                        |
 
-The backend's `npm test` run passed **48 tests** against local MongoDB. The [test files](tests) exercise registration, credential checks, JWT verification, profile updates, token rotation, cookie reuse, logout, workspace validation, membership visibility, owner-only renaming, cross-account isolation concurrent creation, member permissions, duplicate additions and simultaneous requests for the final seat. Six simultaneous creates for one owner produced three successful responses and three conflicts. The backend TypeScript build and the frontend TypeScript/Vite build both passed.
+The backend's `npm test` run passed **68 tests** against local MongoDB. The [test files](tests) exercise registration, credential checks, JWT verification, profile updates, token rotation, cookie reuse, logout, workspace validation, membership visibility, owner-only renaming, cross-account isolation concurrent creation, member permissions, duplicate additions and simultaneous requests for the final seat. Six simultaneous creates for one owner produced three successful responses and three conflicts. The backend TypeScript build and the frontend TypeScript/Vite build both passed.
 
 A headless Chrome check against an isolated MongoDB database exercised registration, login, creation, switching, session recovery, selection after reload, the three-workspace limit, renaming and sign-out. A second account verified that a viewer could read the roster after being added and had no add control. The owner flow also exercised an unknown email, both role changes, cancellation, confirmed removal and adding the user again. The desktop viewport was 1440 × 900 and the mobile viewport was 390 × 844.
 

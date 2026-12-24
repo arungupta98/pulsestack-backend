@@ -27,7 +27,7 @@ test("workspace API", async t => {
     headers: { "Content-Type": "application/json", ...(token && { Authorization: "Bearer " + token }) },
     body: JSON.stringify(body),
   });
-  const [alice, bob, carol, dan, eve, fred] = await User.create(["Alice", "Bob", "Carol", "Dan", "Eve", "Fred"].map(name => ({
+  const [alice, bob, carol, dan, eve, fred, grace] = await User.create(["Alice", "Bob", "Carol", "Dan", "Eve", "Fred", "Grace"].map(name => ({
     name, email: name.toLowerCase() + "@example.org", passwordHash: "unused-test-password-hash",
   })));
   const a = signAccessToken(alice.id, alice.email);
@@ -37,7 +37,7 @@ test("workspace API", async t => {
     assert.equal((await request()).status, 401);
     assert.equal((await request(undefined, { name: "Team" })).status, 401);
     for (const body of [{}, { name: "  " }, { name: "x" }, { name: "x".repeat(101) },
-      { name: "Team", ownerId: bob.id }, { name: "Team", role: "admin" }]) {
+    { name: "Team", ownerId: bob.id }, { name: "Team", role: "admin" }]) {
       assert.equal((await request(a, body)).status, 400);
     }
     assert.equal(await Workspace.countDocuments(), 0);
@@ -74,7 +74,7 @@ test("workspace API", async t => {
 
   await t.test("rejects invalid names, owner overrides and member changes", async () => {
     for (const body of [{}, { name: " " }, { name: "x".repeat(101) },
-      { name: "New", ownerId: bob.id }, { name: "New", members: [] }]) {
+    { name: "New", ownerId: bob.id }, { name: "New", members: [] }]) {
       assert.equal((await detail(id, a, body)).status, 400);
     }
   });
@@ -134,7 +134,7 @@ test("workspace API", async t => {
     assert.equal((await members(undefined, invite)).status, 401);
     assert.equal((await members(a, undefined, "bad")).status, 400);
     for (const body of [{}, { ...invite, role: "owner" }, { ...invite, email: "invalid" },
-      { ...invite, userId: bob.id }, { ...invite, role: { $ne: "owner" } }]) {
+    { ...invite, userId: bob.id }, { ...invite, role: { $ne: "owner" } }]) {
       assert.equal((await members(a, body)).status, 400);
     }
     assert.equal((await members(a, { ...invite, email: "missing@example.org" })).status, 404);
@@ -250,8 +250,8 @@ test("workspace API", async t => {
       assert.equal((await monitors(a, { ...sample, url })).status, 400, url);
     }
     for (const field of [{ method: "POST" }, { intervalSec: 30 }, { timeoutMs: 10001 },
-      { expectedStatusMax: 199 }, { expectedStatusMin: 0 }, { failureThreshold: 0 },
-      { recoveryThreshold: 11 }, { headers: {} }, { enabled: "true" }, { workspaceId: id }]) {
+    { expectedStatusMax: 199 }, { expectedStatusMin: 0 }, { failureThreshold: 0 },
+    { recoveryThreshold: 11 }, { headers: {} }, { enabled: "true" }, { workspaceId: id }]) {
       assert.equal((await monitors(a, { ...sample, ...field })).status, 400);
     }
   });
@@ -286,11 +286,241 @@ test("workspace API", async t => {
     assert.equal(first._id, undefined);
   });
 
+  const monitorDetail = (mid: string, token?: string, wid = id) =>
+    fetch(url + "/" + wid + "/monitors/" + mid, {
+      headers: token ? { Authorization: "Bearer " + token } : {},
+    });
+
+  await t.test("all member roles can fetch exactly the requested monitor", async () => {
+    const { data } = await (await monitors(a)).json();
+    assert.equal(data.monitors.length, 2);
+    for (const expected of data.monitors) {
+      for (const token of [a, b, c]) {
+        const response = await monitorDetail(expected.id.toUpperCase(), token);
+        assert.equal(response.status, 200);
+        assert.equal(response.headers.get("cache-control"), "no-store");
+        assert.deepEqual(await response.json(), { success: true, data: { monitor: expected } });
+      }
+    }
+  });
+
+  await t.test("monitor details validate IDs and hide missing or inaccessible monitors", async () => {
+    const { data } = await (await monitors(a)).json();
+    const mid = data.monitors[0].id;
+    assert.equal((await monitorDetail(mid)).status, 401);
+    assert.equal((await monitorDetail("bad", a)).status, 400);
+    assert.equal((await monitorDetail(mid, a, "bad")).status, 400);
+    const other = await Workspace.findOne({ ownerId: bob._id }).orFail();
+    const outsider = signAccessToken(grace.id, grace.email);
+    const missing = await monitorDetail("000000000000000000000000", a);
+    assert.equal(missing.status, 404);
+    const error = await missing.json();
+    for (const response of [await monitorDetail(mid, b, other.id), await monitorDetail(mid, outsider)]) {
+      assert.equal(response.status, 404);
+      assert.deepEqual(await response.json(), error);
+    }
+  });
+
+  const patchMonitor = (mid: string, body: object, token?: string, wid = id) =>
+    fetch(url + "/" + wid + "/monitors/" + mid, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", ...(token && { Authorization: "Bearer " + token }) },
+      body: JSON.stringify(body),
+    });
+
+  await t.test("monitor edits require an owner or admin in the target workspace", async () => {
+    const mid = (await (await monitors(a)).json()).data.monitors[0].id;
+    const other = await Workspace.findOne({ ownerId: bob._id }).orFail();
+    const body = { name: "Restricted" };
+    assert.equal((await patchMonitor(mid, body)).status, 401);
+    assert.equal((await patchMonitor(mid, body, c)).status, 403);
+    assert.equal((await patchMonitor(mid, body, signAccessToken(grace.id, grace.email))).status, 404);
+    assert.equal((await patchMonitor(mid, body, b, other.id)).status, 404);
+    assert.equal((await patchMonitor(mid, body, a, "bad")).status, 400);
+    assert.equal((await patchMonitor("bad", body, a)).status, 400);
+    assert.equal((await patchMonitor("000000000000000000000000", body, a)).status, 404);
+  });
+
+  await t.test("invalid edits and protected fields leave monitor configuration unchanged", async t => {
+    const original = (await (await monitors(a)).json()).data.monitors[0];
+    t.mock.method(dns, "resolve4", async () => ["1.1.1.1"]);
+    t.mock.method(dns, "resolve6", async () => ["::1"]);
+    for (const body of [{}, { name: " " }, { method: "POST" }, { intervalSec: 30 }, { timeoutMs: null },
+      { expectedStatusMin: 300 }, { expectedStatusMax: 199 }, { failureThreshold: 0 }, { recoveryThreshold: 11 },
+      { enabled: true }, { name: "Changed", currentState: "UNKNOWN" }, { lastCheckAt: null }, { configVersion: 4 },
+      { id: original.id }, { url: "http://127.0.0.1" }, { url: "https://unsafe.example.org" }]) {
+      assert.equal((await patchMonitor(original.id, body, b)).status, 400, JSON.stringify(body));
+    }
+    assert.deepEqual((await (await monitorDetail(original.id, a)).json()).data.monitor, original);
+  });
+
+  await t.test("partial edits preserve paused state, sibling monitors and version on a no-op", async () => {
+    const [original, sibling] = (await (await monitors(a)).json()).data.monitors;
+    const rename = await patchMonitor(original.id, { name: "  Renamed  " }, a);
+    assert.equal(rename.status, 200);
+    const renamed = { ...original, name: "Renamed", configVersion: original.configVersion + 1 };
+    assert.deepEqual(await rename.json(), { success: true, data: { monitor: renamed } });
+    const changes = { method: "GET", intervalSec: 300, timeoutMs: 2000, expectedStatusMin: 300,
+      expectedStatusMax: 399, failureThreshold: 4, recoveryThreshold: 2, url: "https://8.8.8.8" };
+    const expected = { ...renamed, ...changes, url: changes.url + "/", configVersion: renamed.configVersion + 1 };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const response = await patchMonitor(original.id, changes, b);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get("cache-control"), "no-store");
+      assert.deepEqual((await response.json()).data.monitor, expected);
+    }
+    assert.deepEqual((await (await monitors(c)).json()).data.monitors, [expected, sibling]);
+  });
+
+  await t.test("concurrent edits cannot invert the expected status range", async () => {
+    const original = (await (await monitors(a)).json()).data.monitors[1];
+    const results = await Promise.all([
+      patchMonitor(original.id, { expectedStatusMin: 280 }, b),
+      patchMonitor(original.id, { expectedStatusMax: 220 }, b),
+    ]);
+    assert.equal(results.filter(r => r.ok).length, 1);
+    assert.ok(results.some(r => r.status === 409 || r.status === 400));
+    const saved = (await (await monitorDetail(original.id, a)).json()).data.monitor;
+    assert.ok(saved.expectedStatusMin <= saved.expectedStatusMax);
+    assert.equal(saved.configVersion, original.configVersion + 1);
+  });
+
   await t.test("limits concurrent monitor creation to ten per workspace", async () => {
     const results = await Promise.all(Array.from({ length: 11 }, (_, i) =>
       monitors(b, { ...sample, name: "Site " + i })));
     assert.equal(results.filter(r => r.status === 201).length, 8);
     assert.equal(results.filter(r => r.status === 409).length, 3);
     assert.equal((await (await monitors(a)).json()).data.monitors.length, 10);
+  });
+
+  const removeMonitor = (mid: string, token?: string, wid = id) =>
+    fetch(url + "/" + wid + "/monitors/" + mid, {
+      method: "DELETE",
+      headers: token ? { Authorization: "Bearer " + token } : {},
+    });
+
+  await t.test("monitor deletion validates IDs, membership and workspace scope", async () => {
+    const before = (await (await monitors(a)).json()).data.monitors;
+    const mid = before[0].id;
+    const other = await Workspace.findOne({ ownerId: bob._id }).orFail();
+    assert.equal((await removeMonitor(mid)).status, 401);
+    assert.equal((await removeMonitor("bad", a)).status, 400);
+    assert.equal((await removeMonitor(mid, a, "bad")).status, 400);
+    assert.equal((await removeMonitor(mid, c)).status, 403);
+    assert.equal((await removeMonitor(mid, signAccessToken(grace.id, grace.email))).status, 404);
+    assert.equal((await removeMonitor(mid, b, other.id)).status, 404);
+    assert.deepEqual((await (await monitors(a)).json()).data.monitors, before);
+  });
+
+  await t.test("owner deletion removes only the target and frees exactly one slot", async () => {
+    const before = (await (await monitors(a)).json()).data.monitors;
+    const [target] = before.splice(4, 1);
+    const response = await removeMonitor(target.id.toUpperCase(), a);
+    assert.equal(response.status, 204);
+    assert.equal(await response.text(), "");
+    assert.equal((await monitorDetail(target.id, a)).status, 404);
+    assert.equal((await removeMonitor(target.id, a)).status, 404);
+    assert.deepEqual((await (await monitors(c)).json()).data.monitors, before);
+    assert.equal((await monitors(a, sample)).status, 201);
+    assert.equal((await monitors(a, sample)).status, 409);
+  });
+
+  await t.test("only one concurrent admin deletion succeeds", async () => {
+    const [target, ...remaining] = (await (await monitors(b)).json()).data.monitors;
+    const results = await Promise.all([removeMonitor(target.id, b), removeMonitor(target.id, b)]);
+    assert.deepEqual(results.map(r => r.status).sort(), [204, 404]);
+    assert.deepEqual((await (await monitors(a)).json()).data.monitors, remaining);
+  });
+
+  const stateRequest = (action: "pause" | "resume") => (mid: string, token?: string, wid = id, body?: object) =>
+    fetch(url + "/" + wid + "/monitors/" + mid + "/" + action, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(token && { Authorization: "Bearer " + token }) },
+      body: JSON.stringify(body),
+    });
+
+  const pause = stateRequest("pause");
+  const resume = stateRequest("resume");
+
+  await t.test("pause rejects malformed requests, viewers and foreign monitors", async () => {
+    const before = (await (await monitors(a)).json()).data.monitors;
+    const mid = before[0].id;
+    const other = await Workspace.findOne({ ownerId: bob._id }).orFail();
+    assert.equal((await pause(mid)).status, 401);
+    assert.equal((await pause("bad", b)).status, 400);
+    assert.equal((await pause(mid, b, "bad")).status, 400);
+    assert.equal((await pause(mid, b, id, { enabled: true })).status, 400);
+    assert.equal((await pause(mid, c)).status, 403);
+    assert.equal((await pause(mid, signAccessToken(grace.id, grace.email))).status, 404);
+    assert.equal((await pause(mid, b, other.id)).status, 404);
+    assert.equal((await pause("000000000000000000000000", b)).status, 404);
+    assert.deepEqual((await (await monitors(a)).json()).data.monitors, before);
+  });
+
+  await t.test("owner pause preserves settings, other monitors and the last check", async () => {
+    const [target, ...others] = (await (await monitors(a)).json()).data.monitors;
+    const lastCheckAt = new Date("2026-01-01T00:00:00Z");
+    await Workspace.updateOne({ _id: id, "monitors._id": target.id },
+      { $set: { "monitors.$.lastCheckAt": lastCheckAt } });
+    const expected = { ...target, enabled: false, currentState: "PAUSED",
+      lastCheckAt: lastCheckAt.toISOString(), configVersion: target.configVersion + 1 };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const response = await pause(target.id.toUpperCase(), a);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get("cache-control"), "no-store");
+      assert.deepEqual(await response.json(), { success: true, data: { monitor: expected } });
+    }
+    assert.deepEqual((await (await monitors(c)).json()).data.monitors, [expected, ...others]);
+  });
+
+  await t.test("concurrent admin pauses increment configVersion only once", async () => {
+    const target = (await (await monitors(b)).json()).data.monitors[1];
+    assert.equal(target.enabled, true);
+    const expected = { ...target, enabled: false, currentState: "PAUSED", configVersion: target.configVersion + 1 };
+    for (const response of await Promise.all([pause(target.id, b), pause(target.id, b)])) {
+      assert.equal(response.status, 200);
+      assert.deepEqual((await response.json()).data.monitor, expected);
+    }
+    assert.deepEqual((await (await monitorDetail(target.id, c)).json()).data.monitor, expected);
+  });
+
+  await t.test("resume rejects malformed requests, viewers and foreign monitors", async () => {
+    const before = (await (await monitors(a)).json()).data.monitors;
+    const mid = before[0].id;
+    const other = await Workspace.findOne({ ownerId: bob._id }).orFail();
+    assert.equal((await resume(mid)).status, 401);
+    assert.equal((await resume("bad", b)).status, 400);
+    assert.equal((await resume(mid, b, "bad")).status, 400);
+    assert.equal((await resume(mid, a, id, { enabled: false })).status, 400);
+    assert.equal((await resume(mid, c)).status, 403);
+    assert.equal((await resume(mid, signAccessToken(grace.id, grace.email))).status, 404);
+    assert.equal((await resume(mid, b, other.id)).status, 404);
+    assert.equal((await resume("000000000000000000000000", b)).status, 404);
+    assert.deepEqual((await (await monitors(a)).json()).data.monitors, before);
+  });
+
+  await t.test("owner resume preserves settings, other monitors and the last check", async () => {
+    const [target, ...others] = (await (await monitors(a)).json()).data.monitors;
+    assert.equal(target.currentState, "PAUSED");
+    assert.ok(target.lastCheckAt);
+    const expected = { ...target, enabled: true, currentState: "UNKNOWN", configVersion: target.configVersion + 1 };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const response = await resume(target.id.toUpperCase(), a);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get("cache-control"), "no-store");
+      assert.deepEqual(await response.json(), { success: true, data: { monitor: expected } });
+    }
+    assert.deepEqual((await (await monitors(c)).json()).data.monitors, [expected, ...others]);
+  });
+
+  await t.test("concurrent admin resumes increment configVersion only once", async () => {
+    const target = (await (await monitors(b)).json()).data.monitors[1];
+    assert.equal(target.enabled, false);
+    const expected = { ...target, enabled: true, currentState: "UNKNOWN", configVersion: target.configVersion + 1 };
+    for (const response of await Promise.all([resume(target.id, b), resume(target.id, b)])) {
+      assert.equal(response.status, 200);
+      assert.deepEqual((await response.json()).data.monitor, expected);
+    }
+    assert.deepEqual((await (await monitorDetail(target.id, c)).json()).data.monitor, expected);
   });
 });

@@ -1,26 +1,7 @@
+import { isMongoDuplicateKeyError } from "../utils/mongo-error.js";
 import type { ErrorRequestHandler, RequestHandler } from "express";
-import { MESSAGES } from "../constants/index.js";
+import { APP_CONFIG, MESSAGES, PAYLOAD_TOO_LARGE } from "../constants/index.js";
 import { AppError } from "../utils/app-error.js";
-
-/**
- * Checks whether an error is a MongoDB duplicate-key error (code 11000).
- */
-export function isMongoDuplicateKeyError(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) {
-    return false;
-  }
-
-  const record = error as { code?: unknown; cause?: unknown };
-  if (record.code === 11000) {
-    return true;
-  }
-
-  if (typeof record.cause === "object" && record.cause !== null) {
-    return (record.cause as { code?: unknown }).code === 11000;
-  }
-
-  return false;
-}
 
 function isMalformedJsonError(error: unknown): boolean {
   return (
@@ -36,7 +17,7 @@ function isPayloadTooLargeError(error: unknown): boolean {
     return false;
   }
   const record = error as { status?: unknown; type?: unknown };
-  return record.status === 413 || record.type === "entity.too.large";
+  return record.status === 413 || record.type === PAYLOAD_TOO_LARGE;
 }
 
 /**
@@ -102,13 +83,12 @@ export const errorMiddleware: ErrorRequestHandler = (err, _req, res, _next) => {
   }
 
   // Log only safe error metadata; never log request payloads or credentials.
-  const safeName = err instanceof Error ? err.name : "UnknownError";
-  const safeMessage =
-    err instanceof Error ? err.message : "An unexpected error occurred";
-  if (process.env.NODE_ENV === "production") {
-    console.error(`[Error] ${safeName}: ${safeMessage}`);
+  const safeName = err instanceof Error ? err.name : MESSAGES.SYSTEM.UNKNOWN_ERROR;
+  const safeMessage = err instanceof Error ? err.message : MESSAGES.SYSTEM.UNEXPECTED_ERROR;
+  if (process.env.NODE_ENV === APP_CONFIG.PRODUCTION) {
+    console.error(MESSAGES.SYSTEM.formatError(safeName, safeMessage));
   } else {
-    console.error(`[Error] ${safeName}: ${safeMessage}`, err);
+    console.error(MESSAGES.SYSTEM.formatError(safeName, safeMessage), err);
   }
 
   res.status(500).json({

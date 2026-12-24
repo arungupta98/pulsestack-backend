@@ -1,6 +1,13 @@
 import type { Request, Response } from "express";
 import { startSession, rotateSession, revokeSession } from "../services/session.service.js";
-import { API_ROUTES, ERROR_CODES, HTTP_HEADERS, MESSAGES } from "../constants/index.js";
+import {
+  AUTH_CONFIG,
+  APP_CONFIG,
+  API_ROUTES,
+  ERROR_CODES,
+  HTTP_HEADERS,
+  MESSAGES,
+} from "../constants/index.js";
 import { loginUser, registerUser } from "../services/auth.service.js";
 import { AppError } from "../utils/app-error.js";
 import { asyncHandler } from "../utils/async-handler.js";
@@ -35,11 +42,11 @@ export const login = asyncHandler(async (req: Request, res: Response) => {
   });
 });
 
-const cookieName = "ps_refresh";
+const cookieName = AUTH_CONFIG.COOKIE;
 const cookieOptions = () => ({
   httpOnly: true,
-  secure: process.env.NODE_ENV === "production",
-  sameSite: "strict" as const,
+  secure: process.env.NODE_ENV === APP_CONFIG.PRODUCTION,
+  sameSite: AUTH_CONFIG.SAME_SITE,
   path: API_ROUTES.AUTH_BASE,
 });
 
@@ -49,8 +56,10 @@ function setRefreshCookie(res: Response, cookie: { value: string; expires: Date 
 }
 
 function getRefreshCookie(req: Request) {
-  const entry = req.headers.cookie?.split(";").map(item => item.trim())
-    .find(item => item.startsWith(cookieName + "="));
+  const entry = req.headers.cookie
+    ?.split(";")
+    .map((item) => item.trim())
+    .find((item) => item.startsWith(cookieName + "="));
   const value = entry?.slice(cookieName.length + 1);
   return value && /^[a-f0-9]{64}$/.test(value) ? value : undefined;
 }
@@ -58,7 +67,7 @@ function getRefreshCookie(req: Request) {
 export const refresh = asyncHandler(async (req, res) => {
   const { cookie, data } = await rotateSession(getRefreshCookie(req));
   setRefreshCookie(res, cookie);
-  res.json({ success: true, message: "Session refreshed", data });
+  res.json({ success: true, message: MESSAGES.AUTH.REFRESHED, data });
 });
 
 export const logout = asyncHandler(async (req, res) => {
@@ -72,24 +81,17 @@ export const logout = asyncHandler(async (req, res) => {
  * Handles `GET /api/v1/auth/me`.
  * Reuses the user already loaded by `authenticate` middleware without redundant DB queries.
  */
-export const getCurrentUser = asyncHandler(
-  async (req: Request, res: Response) => {
-    if (!req.user) {
-      throw new AppError(
-        MESSAGES.AUTH.AUTH_REQUIRED,
-        401,
-        undefined,
-        ERROR_CODES.AUTH_TOKEN_MISSING
-      );
-    }
-
-    res.setHeader(HTTP_HEADERS.CACHE_CONTROL, HTTP_HEADERS.NO_STORE);
-    res.status(200).json({
-      success: true,
-      message: MESSAGES.AUTH.USER_FETCHED,
-      data: {
-        user: req.user,
-      },
-    });
+export const getCurrentUser = asyncHandler(async (req: Request, res: Response) => {
+  if (!req.user) {
+    throw new AppError(MESSAGES.AUTH.AUTH_REQUIRED, 401, undefined, ERROR_CODES.AUTH_TOKEN_MISSING);
   }
-);
+
+  res.setHeader(HTTP_HEADERS.CACHE_CONTROL, HTTP_HEADERS.NO_STORE);
+  res.status(200).json({
+    success: true,
+    message: MESSAGES.AUTH.USER_FETCHED,
+    data: {
+      user: req.user,
+    },
+  });
+});

@@ -395,7 +395,7 @@ describe("GET /api/v1/auth/me", () => {
     const prevEnv = process.env.NODE_ENV;
     process.env.NODE_ENV = "production";
 
-    const consoleErrorMock = mock.method(console, "error", () => {});
+    const consoleErrorMock = mock.method(console, "error", () => { });
     mock.method(User, "findById", async () => {
       throw new Error("Simulated MongoDB read failure");
     });

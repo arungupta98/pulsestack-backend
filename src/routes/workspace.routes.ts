@@ -1,88 +1,88 @@
-import { addMember, listMembers, manageMember } from "../services/member.service.js";
-import { emailSchema } from "../validators/auth.validator.js";
-import { createMonitor, listMonitors } from "../services/monitor.service.js";
-import { monitorSchema } from "../validators/monitor.validator.js";
-import { rateLimit } from "express-rate-limit";
+import { MONITOR_ACTION, MONITOR_RATE, MONITOR_MESSAGE } from "../constants/monitor.js";
+import { WORKSPACE_PATH } from "../constants/workspace.js";
 import { Router } from "express";
-import { z } from "zod";
+import { rateLimit } from "express-rate-limit";
+import { HTTP_HEADERS } from "../constants/index.js";
 import { authenticate } from "../middlewares/auth.middleware.js";
 import { validate } from "../middlewares/validate.middleware.js";
-import { createWorkspace, getWorkspace, listWorkspaces, renameWorkspace } from "../services/workspace.service.js";
-import { asyncHandler } from "../utils/async-handler.js";
+import { monitorPatchSchema, monitorSchema } from "../validators/monitor.validator.js";
+import {
+  emptyBody,
+  memberParams,
+  memberSchema,
+  monitorParams,
+  nameSchema,
+  params,
+  roleSchema,
+} from "../validators/workspace.validator.js";
+import * as workspace from "../controllers/workspace.controller.js";
+import * as monitor from "../controllers/monitor.controller.js";
+import * as member from "../controllers/member.controller.js";
 
-const memberSchema = z.strictObject({ email: emailSchema, role: z.enum(["admin", "viewer"]) });
-const nameSchema = z.strictObject({ name: z.string().trim().min(2).max(100) });
-const params = z.strictObject({ wid: z.string().regex(/^[a-fA-F0-9]{24}$/, "Invalid workspace ID") });
-const memberParams = params.extend({
-  uid: z.string().regex(/^[a-fA-F0-9]{24}$/, "Invalid member ID").toLowerCase(),
-});
-const roleSchema = memberSchema.pick({ role: true });
 export const workspaceRouter = Router();
 
 workspaceRouter.use((_req, res, next) => {
-  res.set("Cache-Control", "no-store");
+  res.set(HTTP_HEADERS.CACHE_CONTROL, HTTP_HEADERS.NO_STORE);
   next();
 }, authenticate);
 
-workspaceRouter.post("/", validate({ body: nameSchema }), asyncHandler(async (req, res) => {
-  const workspace = await createWorkspace(req.user!.id, req.body.name);
-  res.status(201).json({ success: true, data: { workspace } });
-}));
+workspaceRouter.post(WORKSPACE_PATH.ROOT, validate({ body: nameSchema }), workspace.create);
 
-workspaceRouter.get("/", asyncHandler(async (req, res) => {
-  const workspaces = await listWorkspaces(req.user!.id);
-  res.json({ success: true, data: { workspaces } });
-}));
+workspaceRouter.get(WORKSPACE_PATH.ROOT, workspace.list);
 
-workspaceRouter.get("/:wid/monitors", validate({ params }), asyncHandler(async (req, res) => {
-  const monitors = await listMonitors(req.user!.id, String(req.params.wid));
-  res.json({ success: true, data: { monitors } });
-}));
+workspaceRouter.get(WORKSPACE_PATH.MONITORS, validate({ params }), monitor.list);
 
-workspaceRouter.post("/:wid/monitors",
-  rateLimit({ windowMs: 60_000, limit: 60, keyGenerator: req => req.user!.id,
-    message: { success: false, message: "Too many monitor requests. Try again in a minute." } }),
+workspaceRouter.get(WORKSPACE_PATH.MONITOR, validate({ params: monitorParams }), monitor.get);
+
+const monitorWriteLimit = rateLimit({
+  windowMs: MONITOR_RATE.WINDOW_MS,
+  limit: MONITOR_RATE.MAX,
+  keyGenerator: (req) => req.user!.id,
+  message: { success: false, message: MONITOR_MESSAGE.RATE_LIMIT },
+});
+
+for (const action of Object.values(MONITOR_ACTION)) {
+  workspaceRouter.post(
+    `${WORKSPACE_PATH.MONITOR}/${action}`,
+    monitorWriteLimit,
+    validate({ params: monitorParams, body: emptyBody }),
+    monitor.changeState(action)
+  );
+}
+
+workspaceRouter.patch(
+  WORKSPACE_PATH.MONITOR,
+  monitorWriteLimit,
+  validate({ params: monitorParams, body: monitorPatchSchema }),
+  monitor.update
+);
+
+workspaceRouter.delete(
+  WORKSPACE_PATH.MONITOR,
+  monitorWriteLimit,
+  validate({ params: monitorParams }),
+  monitor.remove
+);
+
+workspaceRouter.post(
+  WORKSPACE_PATH.MONITORS,
+  monitorWriteLimit,
   validate({ params, body: monitorSchema }),
-  asyncHandler(async (req, res) => {
-    const monitor = await createMonitor(req.user!.id, String(req.params.wid), req.body);
-    res.status(201).json({ success: true, data: { monitor } });
-  })
+  monitor.create
 );
 
-workspaceRouter.get("/:wid/members", validate({ params }), asyncHandler(async (req, res) => {
-  const members = await listMembers(req.user!.id, String(req.params.wid));
-  res.json({ success: true, data: { members } });
-}));
+workspaceRouter.get(WORKSPACE_PATH.MEMBERS, validate({ params }), member.list);
 
-workspaceRouter.post("/:wid/members", validate({ params, body: memberSchema }), asyncHandler(async (req, res) => {
-  const member = await addMember(req.user!.id, String(req.params.wid), req.body.email, req.body.role);
-  res.status(201).json({ success: true, data: { member } });
-}));
+workspaceRouter.post(WORKSPACE_PATH.MEMBERS, validate({ params, body: memberSchema }), member.add);
 
-workspaceRouter.patch("/:wid/members/:uid",
+workspaceRouter.patch(
+  WORKSPACE_PATH.MEMBER,
   validate({ params: memberParams, body: roleSchema }),
-  asyncHandler(async (req, res) => {
-    const target = String(req.params.uid);
-    const { role } = req.body;
-    await manageMember(req.user!.id, String(req.params.wid), target, { action: "changeRole", role });
-    res.json({ success: true, data: { member: { id: target, role } } });
-  })
+  member.changeRole
 );
 
-workspaceRouter.delete("/:wid/members/:uid",
-  validate({ params: memberParams }),
-  asyncHandler(async (req, res) => {
-    await manageMember(req.user!.id, String(req.params.wid), String(req.params.uid), { action: "remove" });
-    res.status(204).end();
-  })
-);
+workspaceRouter.delete(WORKSPACE_PATH.MEMBER, validate({ params: memberParams }), member.remove);
 
-workspaceRouter.get("/:wid", validate({ params }), asyncHandler(async (req, res) => {
-  const workspace = await getWorkspace(req.user!.id, String(req.params.wid));
-  res.json({ success: true, data: { workspace } });
-}));
+workspaceRouter.get(WORKSPACE_PATH.DETAIL, validate({ params }), workspace.get);
 
-workspaceRouter.patch("/:wid", validate({ params, body: nameSchema }), asyncHandler(async (req, res) => {
-  const workspace = await renameWorkspace(req.user!.id, String(req.params.wid), req.body.name);
-  res.json({ success: true, data: { workspace } });
-}));
+workspaceRouter.patch(WORKSPACE_PATH.DETAIL, validate({ params, body: nameSchema }), workspace.rename);

@@ -526,7 +526,7 @@ describe("POST /api/v1/auth/register", () => {
     const prevEnv = process.env.NODE_ENV;
     process.env.NODE_ENV = "production";
 
-    const consoleErrorMock = mock.method(console, "error", () => {});
+    const consoleErrorMock = mock.method(console, "error", () => { });
     mock.method(User, "exists", async () => {
       throw new Error("Simulated MongoDB failure");
     });

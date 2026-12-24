@@ -2,10 +2,7 @@ import { workspaceRouter } from "./routes/workspace.routes.js";
 import cors from "cors";
 import express, { type Express } from "express";
 import { API_ROUTES, APP_CONFIG } from "./constants/index.js";
-import {
-  errorMiddleware,
-  notFoundMiddleware,
-} from "./middlewares/error.middleware.js";
+import { errorMiddleware, notFoundMiddleware } from "./middlewares/error.middleware.js";
 import type { RateLimitOptions } from "./middlewares/rate-limit.middleware.js";
 import { createAuthRouter } from "./routes/auth.routes.js";
 
@@ -15,9 +12,7 @@ export interface AppOptions {
   trustProxy?: boolean | number | string;
 }
 
-function parseTrustProxy(
-  rawValue: string | undefined
-): boolean | number | string {
+function parseTrustProxy(rawValue: string | undefined): boolean | number | string {
   if (!rawValue || rawValue.trim() === "") {
     return false;
   }
@@ -39,13 +34,10 @@ function parseTrustProxy(
  */
 export function createApp(options: AppOptions = {}): Express {
   const app = express();
-  const corsOrigin =
-    options.corsOrigin ??
-    (process.env.CORS_ORIGIN || APP_CONFIG.DEFAULT_CORS_ORIGIN);
-  const trustProxy =
-    options.trustProxy ?? parseTrustProxy(process.env.TRUST_PROXY);
+  const corsOrigin = options.corsOrigin ?? (process.env.CORS_ORIGIN || APP_CONFIG.DEFAULT_CORS_ORIGIN);
+  const trustProxy = options.trustProxy ?? parseTrustProxy(process.env.TRUST_PROXY);
 
-  app.set("trust proxy", trustProxy);
+  app.set(APP_CONFIG.TRUST_PROXY, trustProxy);
   app.use(cors({ origin: corsOrigin, credentials: true }));
   app.use(express.json({ limit: APP_CONFIG.JSON_BODY_LIMIT }));
 

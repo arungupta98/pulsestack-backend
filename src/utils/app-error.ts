@@ -12,14 +12,9 @@ export class AppError extends Error {
   public readonly code?: string;
   public readonly errors?: ValidationErrorDetail[];
 
-  constructor(
-    message: string,
-    statusCode: number,
-    errors?: ValidationErrorDetail[],
-    code?: string
-  ) {
+  constructor(message: string, statusCode: number, errors?: ValidationErrorDetail[], code?: string) {
     super(message);
-    this.name = "AppError";
+    this.name = AppError.name;
     this.statusCode = statusCode;
     this.isOperational = true;
     this.code = code;
