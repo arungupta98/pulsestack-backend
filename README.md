@@ -209,3 +209,33 @@ See `.env.example`:
 1. Sign in via `POST http://localhost:5000/api/v1/auth/login` and copy `data.token`.
 2. Send `GET http://localhost:5000/api/v1/auth/me` with header `Authorization: Bearer <token>`.
 3. Verify `200 OK`, `Cache-Control: no-store`, and `data.user` fields (without `passwordHash`).
+
+## Internal HTTP checks
+
+A worker can call [executeHttpCheck](src/services/http-check.service.ts) once for an enabled monitor.
+The caller owns scheduling, checking the latest enabled flag and configuration version, storing results and updating health state.
+This service exposes no public route and performs no database writes.
+
+```ts
+import { executeHttpCheck } from "./services/http-check.service.js";
+
+const result = await executeHttpCheck({
+  url: "https://example.org/health",
+  method: "GET",
+  timeoutMs: 5000,
+  expectedStatusMin: 200,
+  expectedStatusMax: 299,
+});
+```
+
+The result includes `success`, `statusCode`, `responseTimeMs`, `checkedAt` (start time),
+`errorType` and `errorMessage`. A completed response outside the inclusive range retains
+its status and returns `UNEXPECTED_STATUS`. Transport and policy failures return a null
+status and a sanitized [failure category](src/constants/http-check.ts). No response body is stored.
+
+- Each check and redirect validates the URL and all A and AAAA answers. The client connects directly to the first approved address, preferring IPv4, and preserves the original Host and TLS identity. It does not retry other addresses.
+- The existing public URL rules apply to every hop, including ports 80 and 443 and the restriction on credentials, queries and fragments. Up to three redirects are followed for 301, 302, 303, 307 and 308. HTTPS downgrades are blocked.
+- The configured 1–10 second deadline includes DNS, connections, redirects and body reads. Header size is capped at 16 KiB. GET discards streamed bytes and fails above 1 MiB. HEAD ignores the advertised GET body size.
+- In deployment, also restrict worker network egress to prevent access to internal services through environment-specific routing.
+
+Run `npm run test:http-check` for the isolated HTTP checks. These tests use stubbed DNS and local HTTP fixtures. Run `npm test` with a dedicated local MongoDB instance for the complete suite.
