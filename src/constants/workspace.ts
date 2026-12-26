@@ -19,7 +19,7 @@ export const WORKSPACE_MESSAGE = {
   INVALID_MEMBER_ID: "Invalid member ID",
   NOT_FOUND: "Workspace not found",
   OWNER_LIMIT: "Workspace ownership limit reached",
-  RENAME_DENIED: "Only the workspace owner can rename it",
+  RENAME_DENIED: "Only workspace owners and admins can rename it",
   DELETED_ACCOUNT: "Deleted account",
   ADD_DENIED: "Only the workspace owner can add members",
   ACCOUNT_NOT_FOUND: "No PulseStack account found for that email address.",

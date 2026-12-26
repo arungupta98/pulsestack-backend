@@ -1,6 +1,6 @@
 # PulseStack implementation guide
 
-PulseStack lets users create an account, sign in, create and switch workspaces, inspect details, rename workspaces they own, view team members, manage memberships as an owner and sign out.
+PulseStack lets users create an account, sign in, create and switch workspaces, inspect details, rename workspaces they own or administer, view team members, manage memberships as an owner and sign out.
 
 ## What runs where
 
@@ -19,7 +19,7 @@ The backend exposes **twenty-two HTTP operations** across fifteen paths. The bro
 3. **Sign in at `/login`.** The API client includes credentials so the browser can accept the HttpOnly refresh cookie. The access token lives in memory. A localStorage flag indicates whether to attempt session recovery. A legacy stored token moves into memory on the first visit after an upgrade. An older login without a refresh cookie can require a fresh sign-in.
 4. **Create a workspace.** Overview requests the caller's memberships. An empty list opens a first-workspace form. Enter a 2–100 character name and choose Create workspace. The new workspace becomes active immediately. The ownership counter disables creation at three owned workspaces.
 5. **Switch workspaces.** Choose an Overview row or use the sidebar selector. On mobile, open the header menu. The app fetches the selected workspace and displays its name, your role, creation date and ID. The tab remembers the selected ID in sessionStorage under a user-specific key. On reload the client checks this ID against the latest membership list and falls back to the newest accessible workspace.
-6. **Rename a workspace.** Open Settings, edit Workspace name and choose Save changes. The response updates the selector, list and details. Admins and viewers get a read-only field. The server checks ownership on every rename.
+6. **Rename a workspace.** Open Settings, edit Workspace name and choose Save changes. The response updates the selector, list and details. Viewers get a read-only field. The server checks the owner or admin role on every rename.
 7. **Restore a session.** On reload, the client exchanges its refresh cookie for a new access token and loads the profile from `/auth/me`. A workspace request returning 401 can refresh and retry once. A shared promise combines simultaneous refresh attempts. Browsers supporting Web Locks serialize refresh and logout across tabs.
 8. **Sign out.** The sidebar or mobile menu sends a logout request. After the server clears the cookie, the client clears its access token and session flag and returns to login. Other tabs listen for removal of the session flag.
 
@@ -50,7 +50,7 @@ The default backend origin is `http://localhost:5000`. Paths in this table inclu
 | POST /api/v1/workspaces                     | Bearer token and name                                | 201 with the workspace and caller's owner role                            |
 | GET /api/v1/workspaces                      | Bearer token                                         | 200 with a newest-first array of memberships shown as workspace summaries |
 | GET /api/v1/workspaces/:wid                 | Bearer token and workspace ID                        | 200 with the workspace and the caller's role                              |
-| PATCH /api/v1/workspaces/:wid               | Owner's Bearer token, workspace ID and name          | 200 with the renamed workspace                                            |
+| PATCH /api/v1/workspaces/:wid               | Owner or admin token, workspace ID and name          | 200 with the renamed workspace                                            |
 
 ### From an HTTP request to MongoDB
 
@@ -99,7 +99,7 @@ Use the id from a creation or list response in place of `:wid`. Both operations 
 
 The read query matches both the workspace ID and the caller's membership. A missing workspace and a workspace outside the caller's membership return the same 404 response.
 
-To rename a workspace, send `{"name":"Production sites"}`. The server trims the name, enforces the same 2–100 character rule as creation and rejects extra fields. MongoDB checks the owner ID and the caller's owner membership in the same operation that updates the name. This prevents a permission change between a separate authorization check and the write. The workspace ID and memberships stay the same. Members see the new name on their next read.
+To rename a workspace, send `{"name":"Production sites"}`. The server trims the name, enforces the same 2–100 character rule as creation and rejects extra fields. MongoDB checks the caller's owner or admin membership in the same operation that updates the name. This prevents a permission change between a separate authorization check and the write. The workspace ID and memberships stay the same. Members see the new name on their next read.
 
 ### View and add team members
 
@@ -185,14 +185,14 @@ The created workspace and the corresponding list entry have the same ID and owne
 | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 400    | Malformed JSON, invalid input or an unexpected field. Validation errors identify the field.                                                            |
 | 401    | Incorrect credentials, invalid access token, missing user or unusable refresh session.                                                                 |
-| 403    | A member without ownership tried to rename a workspace, or refresh or logout failed the origin or client-header check.                                 |
+| 403    | A viewer tried to rename a workspace, or refresh or logout failed the origin or client-header check.                                 |
 | 404    | The workspace is missing or inaccessible, or no route matched the requested path.                                                                      |
 | 409    | Email already registered or three ownership slots already occupied.                                                                                    |
 | 413    | JSON request exceeded the body limit.                                                                                                                  |
 | 429    | The per-IP auth rate limit was reached. Registration and login share a limiter. Refresh uses its own limiter. Defaults are 20 requests per 15 minutes. |
 | 500    | Unexpected server error. The client receives a generic message.                                                                                        |
 
-The backend's `npm test` run passed **68 tests** against local MongoDB. The [test files](tests) exercise registration, credential checks, JWT verification, profile updates, token rotation, cookie reuse, logout, workspace validation, membership visibility, owner-only renaming, cross-account isolation concurrent creation, member permissions, duplicate additions and simultaneous requests for the final seat. Six simultaneous creates for one owner produced three successful responses and three conflicts. The backend TypeScript build and the frontend TypeScript/Vite build both passed.
+The backend's `npm test` run passed **68 tests** against local MongoDB. The [test files](tests) exercise registration, credential checks, JWT verification, profile updates, token rotation, cookie reuse, logout, workspace validation, membership visibility, owner and admin renaming, cross-account isolation concurrent creation, member permissions, duplicate additions and simultaneous requests for the final seat. Six simultaneous creates for one owner produced three successful responses and three conflicts. The backend TypeScript build and the frontend TypeScript/Vite build both passed.
 
 A headless Chrome check against an isolated MongoDB database exercised registration, login, creation, switching, session recovery, selection after reload, the three-workspace limit, renaming and sign-out. A second account verified that a viewer could read the roster after being added and had no add control. The owner flow also exercised an unknown email, both role changes, cancellation, confirmed removal and adding the user again. The desktop viewport was 1440 × 900 and the mobile viewport was 390 × 844.
 

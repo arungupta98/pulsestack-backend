@@ -8,7 +8,8 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
-    "test": "tsx --test tests/auth.register.test.ts tests/auth.login.test.ts tests/auth.me.test.ts tests/auth.session.test.ts tests/workspace.test.ts"
+    "test": "tsx --test tests/auth.register.test.ts tests/auth.login.test.ts tests/auth.me.test.ts tests/auth.session.test.ts tests/workspace.test.ts tests/http-check.test.ts",
+    "test:http-check": "tsx --test tests/http-check.test.ts"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",

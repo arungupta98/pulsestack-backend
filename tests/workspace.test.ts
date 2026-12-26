@@ -79,7 +79,7 @@ test("workspace API", async t => {
     }
   });
 
-  await t.test("allows viewers and admins to read but only the owner to rename", async () => {
+  await t.test("allows owners and admins to rename and viewers to read only", async () => {
     for (const role of ["viewer", "admin"]) {
       await Workspace.updateOne({ _id: id, "members.userId": bob._id },
         { $set: { "members.$.role": role } });
@@ -87,9 +87,15 @@ test("workspace API", async t => {
       assert.equal(read.status, 200);
       assert.equal(read.headers.get("cache-control"), "no-store");
       assert.equal((await read.json()).data.workspace.role, role);
-      assert.equal((await detail(id, b, { name: "Forbidden" })).status, 403);
+      if (role === "viewer") {
+        assert.equal((await detail(id, b, { name: "Forbidden" })).status, 403);
+        assert.equal((await detail(id, a).then(r => r.json())).data.workspace.name, "Example team");
+      }
     }
-    assert.equal((await detail(id, a).then(r => r.json())).data.workspace.name, "Example team");
+    const adminUpdate = await detail(id, b, { name: "Admin update" });
+    assert.equal(adminUpdate.status, 200);
+    assert.equal((await adminUpdate.json()).data.workspace.role, "admin");
+    assert.equal((await detail(id, a).then(r => r.json())).data.workspace.name, "Admin update");
     const updated = await detail(id, a, { name: "  Client sites  " });
     assert.equal(updated.status, 200);
     assert.equal(updated.headers.get("cache-control"), "no-store");

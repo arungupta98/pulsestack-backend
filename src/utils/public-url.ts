@@ -1,6 +1,6 @@
 import { MAX_URL_LENGTH, MONITOR_MESSAGE } from "../constants/monitor.js";
 import { EXCLUDED_NETWORKS, PUBLIC_PORTS, DNS_RECORD, IP_FAMILY, NO_DNS_DATA } from "../constants/network.js";
-import dns from "node:dns/promises";
+import dns, { type Resolver } from "node:dns/promises";
 import { BlockList, isIP } from "node:net";
 import { AppError } from "./app-error.js";
 
@@ -17,21 +17,26 @@ function publicAddress(address: string) {
   );
 }
 
+export class DnsResolutionError extends AppError {}
+
 function invalid() {
   return new AppError(MONITOR_MESSAGE.INVALID_URL, 400);
 }
 
-async function answers(host: string, type: (typeof DNS_RECORD)[keyof typeof DNS_RECORD]) {
+type AddressResolver = Pick<Resolver, "resolve4" | "resolve6">;
+
+async function answers(resolver: AddressResolver, host: string, type: (typeof DNS_RECORD)[keyof typeof DNS_RECORD]) {
   try {
-    return type === DNS_RECORD.IPV4 ? await dns.resolve4(host) : await dns.resolve6(host);
+    return type === DNS_RECORD.IPV4 ? await resolver.resolve4(host) : await resolver.resolve6(host);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === NO_DNS_DATA) return [];
-    throw new AppError(MONITOR_MESSAGE.DNS_FAILED, 400);
+    throw new DnsResolutionError(MONITOR_MESSAGE.DNS_FAILED, 400);
   }
 }
 
-// Admission only. A saved hostname is never an authorization to connect to a future DNS answer.
-export async function validatePublicUrl(raw: string) {
+// The caller must connect directly to the returned address, without another DNS lookup.
+export async function resolvePublicTarget(raw: string, resolver: AddressResolver = dns) {
+  if (raw.length > MAX_URL_LENGTH) throw invalid();
   if (!/^https?:\/\/[^/]/i.test(raw) || /[?#\\\s\x00-\x1f\x7f]/.test(raw)) throw invalid();
   const authority = raw.split("/")[2];
   if (/[@%]/.test(authority) || authority.endsWith(":")) throw invalid();
@@ -42,7 +47,9 @@ export async function validatePublicUrl(raw: string) {
     throw invalid();
   }
   if (url.port && !PUBLIC_PORTS.includes(url.port)) throw invalid();
+  if (url.href.length > MAX_URL_LENGTH) throw invalid();
   const host = url.hostname.replace(/^\[|\]$/g, "");
+  let address = host;
   if (isIP(host)) {
     if (!publicAddress(host)) throw invalid();
   } else {
@@ -55,10 +62,15 @@ export async function validatePublicUrl(raw: string) {
     )
       throw invalid();
     const records = (
-      await Promise.all([answers(host, DNS_RECORD.IPV4), answers(host, DNS_RECORD.IPV6)])
+      await Promise.all([answers(resolver, host, DNS_RECORD.IPV4), answers(resolver, host, DNS_RECORD.IPV6)])
     ).flat();
-    if (!records.length || !records.every(publicAddress)) throw invalid();
+    if (!records.length) throw new DnsResolutionError(MONITOR_MESSAGE.DNS_FAILED, 400);
+    if (!records.every(publicAddress)) throw invalid();
+    address = records[0];
   }
-  if (url.href.length > MAX_URL_LENGTH) throw invalid();
-  return url.href;
+  return { url, host, address };
+}
+
+export async function validatePublicUrl(raw: string) {
+  return (await resolvePublicTarget(raw)).url.href;
 }

@@ -505,7 +505,7 @@ paths:
         '404':
           description: Workspace missing or inaccessible
     patch:
-      summary: Rename a workspace as its owner
+      summary: Rename a workspace as its owner or admin
       security:
         - bearerAuth: []
       requestBody:
@@ -526,7 +526,7 @@ paths:
         '401':
           description: Authentication failed
         '403':
-          description: Member is not the owner
+          description: Viewers cannot rename workspaces
         '404':
           description: Workspace missing or inaccessible
   /workspaces:
